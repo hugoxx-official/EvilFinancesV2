@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 -c ':*)",
+      "Bash(flutter analyze:*)",
+      "Bash(/mnt/c/Users/hugui/AppData/Local/flutter/bin/dart analyze:*)",
+      "Bash(/mnt/c/Users/hugui/OneDrive/Escritorio/flutter/bin/dart analyze:*)",
+      "Bash(grep -v \"^$\")",
+      "Bash(find /mnt/c/Users/hugui/OneDrive/Escritorio/Claude_Code/neon_finance/lib/features -type f -name \"*.dart\" -exec grep -l \"{}.*\\\\|\" {} \\\\;)",
+      "Bash(find:*)",
+      "Bash(du -sh /mnt/c/Users/hugui/OneDrive/Escritorio/Claude_Code/neon_finance/lib/*)",
+      "Bash(chmod +x /mnt/c/Users/hugui/OneDrive/Escritorio/Claude_Code/neon_finance/scripts/*.sh)",
+      "Bash(ls:*)",
+      "Bash(/mnt/c/Users/hugui/OneDrive/Escritorio/flutter/bin/dart pub:*)",
+      "Bash(dart --version)",
+      "Bash(flutter --version)",
+      "Read(//usr/bin/**)",
+      "Read(//usr/local/bin/**)",
+      "Bash($DART_EXE:*)",
+      "Bash($DART_EXE pub:*)",
+      "Bash(/mnt/c/Users/hugui/OneDrive/Escritorio/flutter/bin/cache/dart-sdk/bin/dart.exe run:*)",
+      "Bash(curl -s http://localhost:8080)",
+      "Bash(curl -s http://127.0.0.1:8080)",
+      "Bash(cmd.exe:*)",
+      "Bash(powershell.exe:*)",
+      "Bash(echo \"Backend PID: $!\")",
+      "Read(//tmp/**)",
+      "Bash(python3 -m http.server 8090)",
+      "Bash(grep -n \"class Budget\\\\|class SavingsGoal\\\\|class Investment\\\\|class InvestmentOperation\\\\|class AutoRule\" /mnt/c/Users/hugui/OneDrive/Escritorio/Claude_Code/neon_finance/lib/data/repositories/*.dart /mnt/c/Users/hugui/OneDrive/Escritorio/Claude_Code/neon_finance/lib/data/models/*.dart)",
+      "Bash(/mnt/c/Users/hugui/OneDrive/Escritorio/flutter/bin/flutter.bat analyze:*)",
+      "Bash(xargs cat:*)",
+      "Bash(cat /mnt/c/Users/hugui/OneDrive/Escritorio/Claude_Code/neon_finance/scripts/*)",
+      "Bash(curl -L --fail --silent --show-error https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-2.4.0/sqlite3.wasm -o /mnt/c/Users/hugui/OneDrive/Escritorio/Claude_Code/neon_finance/web/sqlite3.wasm)",
+      "Bash(\"/mnt/c/Users/hugui/OneDrive/Escritorio/flutter/bin/cache/dart-sdk/bin/dart.exe\" --quiet --version)",
+      "Bash(\"/mnt/c/Users/hugui/OneDrive/Escritorio/flutter/bin/cache/dart-sdk/bin/dart\" --quiet --version)",
+      "Bash(curl -s --max-time 5 \"https://services.gradle.org/distributions/gradle-8.14-all.zip\" -I)"
+    ]
+  }
+}

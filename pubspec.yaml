@@ -1,0 +1,56 @@
+name: neon_finance
+description: "EvilFinance — Control Financiero Sin Límites"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State Management
+  flutter_riverpod: ^2.5.1
+
+  # Database
+  sqflite: ^2.3.3
+  path: ^1.9.0
+
+  # Navigation
+  go_router: ^14.2.0
+
+  # UI Components
+  google_fonts: ^6.2.1
+  fl_chart: ^0.68.0
+  shimmer: ^3.0.0
+  animations: ^2.0.11
+
+  # Utilities
+  intl: ^0.19.0
+  uuid: ^4.4.0
+  http: ^1.2.1
+  csv: ^6.0.0
+  file_picker: ^8.0.3
+
+  # Security
+  local_auth: ^2.2.0
+  flutter_secure_storage: ^9.2.2
+
+  # File System
+  path_provider: ^2.1.3
+  share_plus: ^9.0.0
+  syncfusion_flutter_pdf: ^33.1.45
+  flutter_local_notifications: ^17.1.1
+  sqflite_common_ffi: ^2.3.5
+  sqflite_common_ffi_web: ^0.4.3+1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  # Fonts are loaded via google_fonts package at runtime
+  # No local font files needed
