@@ -8,22 +8,57 @@ class BudgetRepository {
 
   Future<List<Budget>> getAllBudgets({int? month, int? year}) async {
     final db = await _dbHelper.database;
-    String? where;
-    List<dynamic>? whereArgs;
+
     if (month != null && year != null) {
-      where = 'month = ? AND year = ?';
-      whereArgs = [month, year];
+      // Regular budgets for this specific month
+      final regularMaps = await db.query(
+        'budgets',
+        where: 'month = ? AND year = ? AND (is_recurring = 0 OR is_recurring IS NULL)',
+        whereArgs: [month, year],
+        orderBy: 'created_at DESC',
+      );
+
+      // Recurring templates (month=NULL, is_recurring=1)
+      final recurringMaps = await db.query(
+        'budgets',
+        where: 'is_recurring = 1 AND month IS NULL',
+        orderBy: 'created_at DESC',
+      );
+
+      final start = DateTime(year, month, 1).toIso8601String();
+      final end = DateTime(year, month + 1, 0, 23, 59, 59).toIso8601String();
+
+      // Compute spent for each recurring template for the requested month
+      final recurringWithSpent = await Future.wait(recurringMaps.map((map) async {
+        final mutable = Map<String, dynamic>.from(map);
+        if (map['category_id'] != null) {
+          final result = await db.rawQuery('''
+            SELECT COALESCE(SUM(amount), 0) AS total
+            FROM transactions
+            WHERE category_id = ?
+              AND type = 'expense'
+              AND date >= ?
+              AND date <= ?
+              AND is_deleted = 0
+          ''', [map['category_id'], start, end]);
+          mutable['spent'] = (result.first['total'] as num?)?.toDouble() ?? 0.0;
+        } else {
+          mutable['spent'] = 0.0;
+        }
+        return mutable;
+      }));
+
+      return [
+        ...regularMaps.map((m) => Budget.fromMap(m)),
+        ...recurringWithSpent.map((m) => Budget.fromMap(m)),
+      ];
     } else if (year != null) {
-      where = 'year = ?';
-      whereArgs = [year];
+      final maps = await db.query('budgets', where: 'year = ?', whereArgs: [year], orderBy: 'created_at DESC');
+      return maps.map((m) => Budget.fromMap(m)).toList();
+    } else {
+      final maps = await db.query('budgets', orderBy: 'created_at DESC');
+      return maps.map((m) => Budget.fromMap(m)).toList();
     }
-    final List<Map<String, dynamic>> maps = await db.query(
-      'budgets',
-      where: where,
-      whereArgs: whereArgs,
-      orderBy: 'created_at DESC',
-    );
-    return List.generate(maps.length, (i) => Budget.fromMap(maps[i]));
   }
 
   Future<int> insertBudget(Budget budget) async {
@@ -46,17 +81,18 @@ class BudgetRepository {
     return await db.update('budgets', {'spent': spent, 'updated_at': DateTime.now().toIso8601String()}, where: 'id = ?', whereArgs: [budgetId]);
   }
 
-  /// Recalculate the `spent` field for all budgets in a given month
-  /// by summing actual expense transactions with matching category.
+  /// Recalculate the `spent` field for all non-recurring budgets in a given month.
+  /// Recurring budgets compute spent dynamically in getAllBudgets — no stored value to update.
   Future<void> recalculateBudgetsForMonth(int month, int year) async {
     final db = await _dbHelper.database;
     final budgets = await getAllBudgets(month: month, year: year);
-    if (budgets.isEmpty) return;
+    final nonRecurring = budgets.where((b) => !b.isRecurring).toList();
+    if (nonRecurring.isEmpty) return;
 
     final start = DateTime(year, month, 1).toIso8601String();
     final end = DateTime(year, month + 1, 0, 23, 59, 59).toIso8601String();
 
-    for (final budget in budgets) {
+    for (final budget in nonRecurring) {
       if (budget.categoryId == null) continue;
       final result = await db.rawQuery('''
         SELECT COALESCE(SUM(amount), 0) AS total
@@ -72,10 +108,12 @@ class BudgetRepository {
     }
   }
 
-  /// Copy budgets from a previous month
+  /// Copy non-recurring budgets from a previous month.
+  /// Recurring budgets are always shown automatically, no need to copy.
   Future<void> copyFromPreviousMonth(int fromMonth, int fromYear, int toMonth, int toYear) async {
     final budgets = await getAllBudgets(month: fromMonth, year: fromYear);
     for (final b in budgets) {
+      if (b.isRecurring) continue; // recurring templates are already active for all months
       final newBudget = Budget(
         id: 'bud_${DateTime.now().millisecondsSinceEpoch}_${b.categoryId ?? 'global'}',
         name: b.name,
@@ -87,6 +125,7 @@ class BudgetRepository {
         spent: 0,
         alertThreshold: b.alertThreshold,
         isActive: true,
+        isRecurring: false,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );

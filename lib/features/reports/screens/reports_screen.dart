@@ -17,12 +17,34 @@ class ReportsScreen extends ConsumerStatefulWidget {
 }
 
 class _ReportsScreenState extends ConsumerState<ReportsScreen> {
+  // NOTE: _selectedPeriod is kept as local UI mirror; canonical state is selectedReportPeriodProvider
   String _selectedPeriod = 'Este mes';
   int _touchedPieIndex = -1;
 
+  static const _kMonthNames = [
+    'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+  ];
+
+  // ─── Real income/expense helpers (must match database_providers.dart) ──────
+  static bool _isIncome(String type) =>
+      type == 'income' || type == 'deposit' || type == 'dividend';
+  static bool _isExpense(String type) => type == 'expense';
+
   @override
   Widget build(BuildContext context) {
-    final asyncTxs = ref.watch(recentTransactionsProvider);
+    final reportDate = ref.watch(selectedReportDateProvider);
+    // Use unified period provider — respects 'Este mes', '3 meses', '6 meses', 'Año'
+    final asyncMonthTxs = ref.watch(reportPeriodTransactionsProvider);
+    // Sync local mirror with the canonical provider value
+    final canonicalPeriod = ref.watch(selectedReportPeriodProvider);
+    if (_selectedPeriod != canonicalPeriod) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _selectedPeriod = canonicalPeriod);
+      });
+    }
+    // For multi-month evolution chart we still use last6MonthsStatsProvider
+    final async6Months = ref.watch(last6MonthsStatsProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -32,35 +54,29 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           IconButton(icon: const Icon(Icons.tune_rounded), onPressed: () => _showFilterSheet(context)),
         ],
       ),
-      body: asyncTxs.when(
+      body: asyncMonthTxs.when(
         data: (transactions) {
-          final now = DateTime.now();
-          List<db.Transaction> filtered = [];
-          
-          if (_selectedPeriod == 'Este mes') {
-            filtered = transactions.where((tx) => tx.date.month == now.month && tx.date.year == now.year).toList();
-          } else if (_selectedPeriod == '3 meses') {
-            final cutoff = DateTime(now.year, now.month - 3, now.day);
-            filtered = transactions.where((tx) => tx.date.isAfter(cutoff)).toList();
-          } else if (_selectedPeriod == '6 meses') {
-            final cutoff = DateTime(now.year, now.month - 6, now.day);
-            filtered = transactions.where((tx) => tx.date.isAfter(cutoff)).toList();
-          } else {
-            filtered = transactions.where((tx) => tx.date.year == now.year).toList();
-          }
+          // Apply period filter on top of the properly fetched month transactions
+          List<db.Transaction> filtered = transactions;
 
           return ListView(
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.all(AppSizes.screenPadding),
             children: [
+              _buildMonthNavigator(reportDate),
+              const SizedBox(height: AppSizes.sm),
               _buildPeriodSelector(),
               const SizedBox(height: AppSizes.lg),
               _buildSummaryCards(filtered),
               const NeonSectionHeader(title: 'Gastos por Categoría', accentColor: AppColors.neonPink),
               _buildCategoryPieChart(filtered),
-              const NeonSectionHeader(title: 'Evolución', accentColor: AppColors.neonCyan),
-              _buildEvolutionBarChart(transactions),
-              if (filtered.where((tx) => tx.type == 'expense').isNotEmpty) ...[
+              const NeonSectionHeader(title: 'Evolución 6 meses', accentColor: AppColors.neonCyan),
+              async6Months.when(
+                data: (stats) => _buildEvolution6MonthsChart(stats),
+                loading: () => const SizedBox(height: 180, child: Center(child: CircularProgressIndicator(color: AppColors.neonCyan))),
+                error: (_, __) => const SizedBox.shrink(),
+              ),
+              if (filtered.where((tx) => _isExpense(tx.type)).isNotEmpty) ...[
                 const NeonSectionHeader(title: 'Top Gastos', accentColor: AppColors.neonOrange),
                 _buildTopExpenses(filtered),
               ],
@@ -82,12 +98,153 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               Text('$e', style: const TextStyle(color: AppColors.textMuted, fontSize: 12), textAlign: TextAlign.center),
               const SizedBox(height: 20),
               ElevatedButton.icon(
-                onPressed: () => ref.invalidate(recentTransactionsProvider),
+                onPressed: () => ref.invalidate(reportMonthTransactionsProvider),
                 icon: const Icon(Icons.refresh_rounded),
                 label: const Text('Reintentar'),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  // ─── Month navigator ─────────────────────────────────────────────
+  Widget _buildMonthNavigator(DateTime reportDate) {
+    final now = DateTime.now();
+    final canGoForward = reportDate.year < now.year ||
+        (reportDate.year == now.year && reportDate.month < now.month);
+
+    return NeonCard(
+      padding: const EdgeInsets.symmetric(horizontal: AppSizes.md, vertical: AppSizes.sm),
+      child: Row(children: [
+        IconButton(
+          icon: const Icon(Icons.chevron_left_rounded),
+          onPressed: () {
+            final prev = DateTime(reportDate.year, reportDate.month - 1);
+            ref.read(selectedReportDateProvider.notifier).state = prev;
+          },
+        ),
+        Expanded(
+          child: GestureDetector(
+            onTap: () => _showMonthYearPicker(reportDate),
+            child: Column(children: [
+              Text(
+                _kMonthNames[reportDate.month - 1],
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: AppColors.textPrimary, fontWeight: FontWeight.w700, fontSize: 16),
+              ),
+              Text(
+                '${reportDate.year}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+              ),
+            ]),
+          ),
+        ),
+        IconButton(
+          icon: Icon(Icons.chevron_right_rounded,
+              color: canGoForward ? null : AppColors.textMuted),
+          onPressed: canGoForward
+              ? () {
+                  final next = DateTime(reportDate.year, reportDate.month + 1);
+                  ref.read(selectedReportDateProvider.notifier).state = next;
+                }
+              : null,
+        ),
+      ]),
+    );
+  }
+
+  void _showMonthYearPicker(DateTime current) {
+    int tempYear = current.year;
+    int tempMonth = current.month;
+    final now = DateTime.now();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          backgroundColor: AppColors.surfaceElevated,
+          title: const Text('Seleccionar Mes', style: TextStyle(color: AppColors.textPrimary)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Year picker
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.chevron_left_rounded),
+                    onPressed: () => setSt(() => tempYear--),
+                  ),
+                  Text('$tempYear',
+                      style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w700, fontSize: 18)),
+                  IconButton(
+                    icon: Icon(Icons.chevron_right_rounded,
+                        color: tempYear < now.year ? null : AppColors.textMuted),
+                    onPressed: tempYear < now.year ? () => setSt(() => tempYear++) : null,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSizes.sm),
+              // Month grid
+              GridView.builder(
+                shrinkWrap: true,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 4, childAspectRatio: 2.2),
+                itemCount: 12,
+                itemBuilder: (_, i) {
+                  final m = i + 1;
+                  final isSelected = m == tempMonth;
+                  final isFuture = tempYear == now.year && m > now.month;
+                  return GestureDetector(
+                    onTap: isFuture ? null : () => setSt(() => tempMonth = m),
+                    child: Container(
+                      margin: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? Theme.of(context).colorScheme.primary.withOpacity(0.2)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: isSelected
+                              ? Theme.of(context).colorScheme.primary
+                              : AppColors.borderSubtle,
+                        ),
+                      ),
+                      child: Center(
+                        child: Text(
+                          _kMonthNames[i].substring(0, 3),
+                          style: TextStyle(
+                            color: isFuture
+                                ? AppColors.textMuted
+                                : isSelected
+                                    ? Theme.of(context).colorScheme.primary
+                                    : AppColors.textSecondary,
+                            fontSize: 12,
+                            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            ElevatedButton(
+              onPressed: () {
+                ref.read(selectedReportDateProvider.notifier).state =
+                    DateTime(tempYear, tempMonth);
+                Navigator.pop(ctx);
+              },
+              child: const Text('Aplicar'),
+            ),
+          ],
         ),
       ),
     );
@@ -100,7 +257,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       child: Row(children: ['Este mes', '3 meses', '6 meses', 'Año'].map((p) {
         final selected = p == _selectedPeriod;
         return Expanded(child: GestureDetector(
-          onTap: () => setState(() => _selectedPeriod = p),
+          onTap: () {
+            setState(() => _selectedPeriod = p);
+            ref.read(selectedReportPeriodProvider.notifier).state = p;
+          },
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 10),
             decoration: BoxDecoration(
@@ -118,8 +278,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     double income = 0;
     double expense = 0;
     for (var tx in txs) {
-      if (tx.type == 'income') income += tx.amount;
-      if (tx.type == 'expense') expense += tx.amount;
+      if (_isIncome(tx.type)) income += tx.amount;
+      if (_isExpense(tx.type)) expense += tx.amount;
     }
     final net = income - expense;
     final isPositive = net >= 0;
@@ -246,38 +406,20 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
   }
 
-  Widget _buildEvolutionBarChart(List<db.Transaction> allTxs) {
-    if (allTxs.isEmpty) {
-      return const NeonCard(padding: EdgeInsets.all(AppSizes.lg), child: Center(child: Text('Sin transacciones')));
-    }
-
-    // Group all by month
-    final grouped = <int, Map<String, double>>{};
-    final now = DateTime.now();
-
-    // Initialize last 6 months
-    for (int i = 5; i >= 0; i--) {
-      final m = DateTime(now.year, now.month - i, 1).month;
-      grouped[m] = {'income': 0, 'expense': 0};
-    }
-
-    for (var tx in allTxs) {
-      if (grouped.containsKey(tx.date.month)) {
-        if (tx.type == 'income') {
-          grouped[tx.date.month]!['income'] = grouped[tx.date.month]!['income']! + tx.amount;
-        } else if (tx.type == 'expense') {
-          grouped[tx.date.month]!['expense'] = grouped[tx.date.month]!['expense']! + tx.amount;
-        }
-      }
+  /// Uses `last6MonthsStatsProvider` data (proper full-month queries, no 50-limit bug)
+  Widget _buildEvolution6MonthsChart(List<({String label, double income, double expenses})> stats) {
+    if (stats.isEmpty) {
+      return const NeonCard(padding: EdgeInsets.all(AppSizes.lg), child: Center(child: Text('Sin datos')));
     }
 
     final barGroups = <BarChartGroupData>[];
     int xIndex = 0;
     double maxY = 100;
+    final monthLabels = stats.map((s) => s.label).toList();
 
-    for (var monthEntry in grouped.entries) {
-      final inc = monthEntry.value['income']!;
-      final exp = monthEntry.value['expense']!;
+    for (var s in stats) {
+      final inc = s.income;
+      final exp = s.expenses;
       if (inc > maxY) maxY = inc;
       if (exp > maxY) maxY = exp;
 
@@ -293,8 +435,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       xIndex++;
     }
 
-    final monthLabels = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-
     return NeonCard(
       glowColor: AppColors.neonCyan,
       padding: const EdgeInsets.only(top: AppSizes.xl, right: AppSizes.xl, left: AppSizes.md, bottom: AppSizes.md),
@@ -303,7 +443,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 12.0, bottom: 20.0),
-            child: Text('Ingresos vs Gastos', style: Theme.of(context).textTheme.titleSmall),
+            child: Row(children: [
+              Text('Ingresos vs Gastos', style: Theme.of(context).textTheme.titleSmall),
+              const Spacer(),
+              const _ChartLegend(color: AppColors.neonGreen, label: 'Ingresos'),
+              const SizedBox(width: 12),
+              const _ChartLegend(color: AppColors.neonPink, label: 'Gastos'),
+            ]),
           ),
           SizedBox(
             height: 180,
@@ -329,10 +475,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     sideTitles: SideTitles(
                       showTitles: true,
                       getTitlesWidget: (double value, TitleMeta meta) {
-                        final i = grouped.keys.elementAt(value.toInt());
+                        final i = value.toInt();
+                        if (i < 0 || i >= monthLabels.length) return const SizedBox.shrink();
                         return Padding(
                           padding: const EdgeInsets.only(top: 8.0),
-                          child: Text(monthLabels[i - 1], style: const TextStyle(color: AppColors.textMuted, fontSize: 10)),
+                          child: Text(monthLabels[i], style: const TextStyle(color: AppColors.textMuted, fontSize: 10)),
                         );
                       },
                     ),
@@ -342,7 +489,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 gridData: FlGridData(
                   show: true,
                   drawVerticalLine: false,
-                  getDrawingHorizontalLine: (value) => FlLine(color: AppColors.borderSubtle, strokeWidth: 1, dashArray: [4, 4]),
+                  getDrawingHorizontalLine: (value) => const FlLine(color: AppColors.borderSubtle, strokeWidth: 1, dashArray: [4, 4]),
                 ),
                 barGroups: barGroups,
               ),
@@ -418,6 +565,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     side: BorderSide(color: isSelected ? AppColors.neonCyan.withOpacity(0.4) : AppColors.borderSubtle),
                     onSelected: (_) {
                       setState(() => _selectedPeriod = p);
+                      ref.read(selectedReportPeriodProvider.notifier).state = p;
                       setSheetState(() {});
                     },
                   );
@@ -487,6 +635,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           child: NeonCard(
             onTap: () {
               setState(() => _selectedPeriod = r.$4);
+              ref.read(selectedReportPeriodProvider.notifier).state = r.$4;
               // Scroll hacia arriba para mostrar los gráficos actualizados
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
@@ -531,5 +680,21 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         )),
       ],
     );
+  }
+}
+
+// ─── Small chart legend chip ──────────────────────────────────────────────────
+class _ChartLegend extends StatelessWidget {
+  final Color color;
+  final String label;
+  const _ChartLegend({required this.color, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+      const SizedBox(width: 4),
+      Text(label, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w500)),
+    ]);
   }
 }

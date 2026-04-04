@@ -5,6 +5,8 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_sizes.dart';
 import '../../../core/widgets/neon_card.dart';
 import '../../../core/widgets/common_widgets.dart';
+import '../../../core/utils/icon_color_mapper.dart';
+import '../../../data/models/account.dart';
 import '../../../data/services/csv_parser_service.dart';
 import '../../../data/services/trade_republic_parser.dart';
 import 'csv_column_mapping_screen.dart';
@@ -22,6 +24,8 @@ class ImportSelectScreen extends ConsumerStatefulWidget {
 
 class _ImportSelectScreenState extends ConsumerState<ImportSelectScreen> {
   bool _isLoading = false;
+  String? _selectedAccountId;
+  String _selectedAccountName = 'Selecciona una cuenta';
 
   @override
   Widget build(BuildContext context) {
@@ -30,12 +34,31 @@ class _ImportSelectScreenState extends ConsumerState<ImportSelectScreen> {
         leading: IconButton(icon: const Icon(Icons.menu_rounded), onPressed: () => Scaffold.of(context).openDrawer()),
         title: const Text('Importar Datos'),
       ),
-      body: _isLoading 
+      body: _isLoading
         ? const Center(child: CircularProgressIndicator(color: AppColors.neonCyan))
         : ListView(
         physics: const BouncingScrollPhysics(),
         padding: const EdgeInsets.all(AppSizes.screenPadding),
         children: [
+          // Account selector — mandatory before importing
+          ref.watch(accountsProvider).when(
+            loading: () => const SizedBox.shrink(),
+            error: (_, __) => const SizedBox.shrink(),
+            data: (accounts) {
+              // Auto-select first account if none selected
+              if (_selectedAccountId == null && accounts.isNotEmpty) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) setState(() {
+                    _selectedAccountId = accounts.first.id;
+                    _selectedAccountName = accounts.first.name;
+                  });
+                });
+              }
+              return _buildAccountSelector(accounts);
+            },
+          ),
+          const SizedBox(height: AppSizes.lg),
+
           // Import options
           _buildImportOption(context, icon: Icons.table_chart_rounded, title: 'Importar CSV', subtitle: 'Importa movimientos desde un archivo CSV.\nCompatible con bancos y hojas de cálculo.', color: AppColors.neonGreen, onTap: () async {
             final result = await FilePicker.platform.pickFiles(
@@ -58,6 +81,7 @@ class _ImportSelectScreenState extends ConsumerState<ImportSelectScreen> {
                     builder: (ctx) => CsvColumnMappingScreen(
                       csvResult: parsed,
                       fileName: file.name,
+                      preselectedAccountId: _selectedAccountId,
                     ),
                   ));
                 }
@@ -132,6 +156,7 @@ class _ImportSelectScreenState extends ConsumerState<ImportSelectScreen> {
                 builder: (context) => ImportReviewScreen(
                   parsedTransactions: parsed,
                   sourceFile: file.name,
+                  preselectedAccountId: _selectedAccountId,
                 ),
               ));
             } else {
@@ -146,6 +171,97 @@ class _ImportSelectScreenState extends ConsumerState<ImportSelectScreen> {
         _showError('Error al leer archivo: $e');
       }
     }
+  }
+
+  Widget _buildAccountSelector(List<Account> accounts) {
+    if (accounts.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(AppSizes.md),
+        decoration: BoxDecoration(
+          color: AppColors.neonOrange.withOpacity(0.08),
+          borderRadius: BorderRadius.circular(AppSizes.radiusMd),
+          border: Border.all(color: AppColors.neonOrange.withOpacity(0.3)),
+        ),
+        child: const Row(children: [
+          Icon(Icons.warning_amber_rounded, color: AppColors.neonOrange, size: 18),
+          SizedBox(width: 10),
+          Expanded(child: Text('Crea una cuenta antes de importar movimientos.', style: TextStyle(color: AppColors.neonOrange, fontSize: 13))),
+        ]),
+      );
+    }
+
+    final selected = accounts.firstWhere(
+      (a) => a.id == _selectedAccountId,
+      orElse: () => accounts.first,
+    );
+    final color = ColorMapper.getColor(selected.color, fallback: AppColors.neonCyan);
+
+    return GestureDetector(
+      onTap: () => _showAccountPicker(accounts),
+      child: Container(
+        padding: const EdgeInsets.all(AppSizes.md),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(AppSizes.radiusMd),
+          border: Border.all(color: color.withOpacity(0.5)),
+        ),
+        child: Row(children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
+            child: Icon(IconMapper.getIcon(selected.icon), color: color, size: 20),
+          ),
+          const SizedBox(width: AppSizes.md),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Cuenta de destino', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
+            Text(selected.name, style: const TextStyle(color: AppColors.textPrimary, fontSize: 14, fontWeight: FontWeight.w600)),
+            Text('${selected.typeLabel} • Saldo: ${selected.currentBalance.toStringAsFixed(2)} €',
+                style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+          ])),
+          const Icon(Icons.unfold_more_rounded, color: AppColors.textMuted, size: 20),
+        ]),
+      ),
+    );
+  }
+
+  void _showAccountPicker(List<Account> accounts) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.surfaceElevated,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
+        const SizedBox(height: AppSizes.lg),
+        Center(child: Container(width: 36, height: 4, decoration: BoxDecoration(color: AppColors.textMuted, borderRadius: BorderRadius.circular(2)))),
+        const SizedBox(height: AppSizes.lg),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSizes.xl),
+          child: Text('Cuenta de destino', style: Theme.of(context).textTheme.titleMedium),
+        ),
+        const SizedBox(height: AppSizes.md),
+        ...accounts.map((account) {
+          final isSelected = account.id == _selectedAccountId;
+          final color = ColorMapper.getColor(account.color, fallback: AppColors.neonCyan);
+          return ListTile(
+            leading: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
+              child: Icon(IconMapper.getIcon(account.icon), color: color, size: 20),
+            ),
+            title: Text(account.name),
+            subtitle: Text('${account.typeLabel} • ${account.currentBalance.toStringAsFixed(2)} €'),
+            trailing: isSelected ? Icon(Icons.check_circle_rounded, color: color) : null,
+            onTap: () {
+              setState(() {
+                _selectedAccountId = account.id;
+                _selectedAccountName = account.name;
+              });
+              Navigator.pop(ctx);
+            },
+          );
+        }),
+        const SizedBox(height: AppSizes.xl),
+      ]),
+    );
   }
 
   void _showError(String message) {
@@ -190,16 +306,24 @@ class _ImportSelectScreenState extends ConsumerState<ImportSelectScreen> {
   Widget _buildHistoryTile(BuildContext context, Map<String, dynamic> item) {
     final filename = item['importId'] as String;
     final count = item['count'] as int;
-    final String dateString = item['date'] ?? DateTime.now().toIso8601String();
-    
-    // Parse the date purely for visual presentation
+    final String dateString = item['date'] as String? ?? DateTime.now().toIso8601String();
+    final String? accountId = item['accountId'] as String?;
+
     final parsedDate = DateTime.parse(dateString);
     final formattedDate = '${parsedDate.day.toString().padLeft(2, "0")}/${parsedDate.month.toString().padLeft(2, "0")}/${parsedDate.year}';
-    
-    // Determine the color based on extension type
-    bool isPdf = filename.toLowerCase().endsWith('.pdf');
+
+    final bool isPdf = filename.toLowerCase().endsWith('.pdf');
     final Color hColor = isPdf ? AppColors.neonPurple : AppColors.neonGreen;
     final IconData hIcon = isPdf ? Icons.picture_as_pdf_rounded : Icons.table_chart_rounded;
+
+    // Look up account name
+    String accountName = 'Cuenta desconocida';
+    ref.watch(accountsProvider).whenData((accounts) {
+      if (accountId != null) {
+        final match = accounts.where((a) => a.id == accountId).toList();
+        if (match.isNotEmpty) accountName = match.first.name;
+      }
+    });
 
     return NeonCard(
       padding: const EdgeInsets.all(AppSizes.md),
@@ -210,15 +334,19 @@ class _ImportSelectScreenState extends ConsumerState<ImportSelectScreen> {
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Archivo: $filename', style: const TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: AppSizes.sm),
-            Text('Fecha: $formattedDate\nOperaciones detectadas: $count', style: const TextStyle(color: AppColors.textSecondary)),
+            Text('Fecha: $formattedDate', style: const TextStyle(color: AppColors.textSecondary)),
+            Text('Movimientos: $count', style: const TextStyle(color: AppColors.textSecondary)),
+            const SizedBox(height: 4),
+            Row(children: [
+              const Icon(Icons.account_balance_rounded, size: 14, color: AppColors.neonCyan),
+              const SizedBox(width: 6),
+              Text('Cuenta: $accountName', style: const TextStyle(color: AppColors.neonCyan, fontSize: 13)),
+            ]),
             const SizedBox(height: AppSizes.md),
-            const Text('Las transacciones de este lote ya están integradas en tus estadísticas y cuentas principales.', style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
+            const Text('Los movimientos ya están integrados en tus estadísticas y el saldo de la cuenta.', style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
           ]),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx), 
-              child: const Text('Cerrar')
-            )
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar'))
           ],
         ));
       },
@@ -230,8 +358,10 @@ class _ImportSelectScreenState extends ConsumerState<ImportSelectScreen> {
         ),
         const SizedBox(width: AppSizes.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(filename, style: Theme.of(context).textTheme.titleSmall),
+          Text(filename, style: Theme.of(context).textTheme.titleSmall, overflow: TextOverflow.ellipsis),
           Text('$formattedDate • $count movimientos', style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11)),
+          if (accountName != 'Cuenta desconocida')
+            Text('→ $accountName', style: const TextStyle(color: AppColors.neonCyan, fontSize: 11)),
         ])),
         IconButton(
           onPressed: () => _deleteImport(filename),

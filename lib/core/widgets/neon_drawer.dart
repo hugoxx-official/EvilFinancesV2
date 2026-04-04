@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_sizes.dart';
 import '../constants/app_strings.dart';
-import 'evil_logo.dart';
+import 'brand_logo.dart';
 
 /// Full drawer menu for EvilFinance with all navigation options
 class NeonDrawer extends StatelessWidget {
@@ -111,6 +111,12 @@ class NeonDrawer extends StatelessWidget {
                       label: AppStrings.menuRules,
                       route: '/rules',
                     ),
+                    _buildMenuItem(
+                      context,
+                      icon: Icons.auto_graph_rounded,
+                      label: 'Proyección IA',
+                      route: '/projection',
+                    ),
                     // Removed duplicate /goals route as it's handled by /savings
                     /* 
                     _buildMenuItem(
@@ -202,7 +208,7 @@ class NeonDrawer extends StatelessWidget {
       child: Row(
         children: [
           // App Logo con cuernos
-          const EvilLogo(size: 48, color: AppColors.neonCyan),
+          const BrandLogo(size: 48),
           const SizedBox(width: AppSizes.md),
           Expanded(
             child: Column(
@@ -217,7 +223,7 @@ class NeonDrawer extends StatelessWidget {
                 Text(
                   AppStrings.appSlogan,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AppColors.neonCyan,
+                    color: Theme.of(context).colorScheme.primary,
                   ),
                 ),
               ],

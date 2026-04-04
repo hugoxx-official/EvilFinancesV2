@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_sizes.dart';
 import '../../../core/constants/app_strings.dart';
+import '../../../core/theme/app_theme_extension.dart';
 import '../../../core/theme/neon_effects.dart';
 import '../../../core/theme/text_styles.dart';
 import '../../../core/widgets/neon_card.dart';
@@ -66,6 +67,8 @@ class DashboardScreen extends ConsumerWidget {
   }
 
   PreferredSizeWidget _buildAppBar(BuildContext context) {
+    final neonColors = Theme.of(context).extension<NeonThemeColors>();
+    final accent = neonColors?.accent ?? AppColors.neonCyan;
     return AppBar(
       leading: IconButton(
         icon: const Icon(Icons.menu_rounded),
@@ -77,11 +80,11 @@ class DashboardScreen extends ConsumerWidget {
             width: 32,
             height: 32,
             decoration: BoxDecoration(
-              gradient: AppColors.primaryGradient,
+              gradient: neonColors?.primaryGradient ?? AppColors.primaryGradient,
               borderRadius: BorderRadius.circular(8),
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.neonCyan.withOpacity(0.3),
+                  color: accent.withOpacity(0.3),
                   blurRadius: 8,
                 ),
               ],
@@ -136,7 +139,11 @@ class DashboardScreen extends ConsumerWidget {
 
   Widget _buildBalanceCard(BuildContext context, WidgetRef ref) {
     final balanceState = ref.watch(totalBalanceProvider);
-    final statsAsync = ref.watch(monthlyStatsProvider);
+    final statsAsync = ref.watch(totalStatsProvider);
+    final neonColors = Theme.of(context).extension<NeonThemeColors>();
+    final accent = neonColors?.accent ?? AppColors.neonCyan;
+    final surfaceColor = neonColors?.surfaceColor ?? AppColors.surface;
+    final surfaceElevatedColor = neonColors?.surfaceElevatedColor ?? AppColors.surfaceElevated;
 
     return Container(
       width: double.infinity,
@@ -144,18 +151,18 @@ class DashboardScreen extends ConsumerWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            AppColors.surface,
-            AppColors.surfaceElevated.withOpacity(0.8),
+            surfaceColor,
+            surfaceElevatedColor.withOpacity(0.8),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(AppSizes.radiusXl),
         border: Border.all(
-          color: AppColors.neonCyan.withOpacity(0.15),
+          color: accent.withOpacity(0.15),
           width: 1,
         ),
-        boxShadow: NeonEffects.neonCardShadow(AppColors.neonCyan),
+        boxShadow: NeonEffects.neonCardShadow(accent),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -193,9 +200,9 @@ class DashboardScreen extends ConsumerWidget {
                 ],
               ),
             ),
-            loading: () => const SizedBox(
+            loading: () => SizedBox(
               height: 48,
-              child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.neonCyan)),
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: accent)),
             ),
             error: (err, stack) => Text(
               'Error al cargar saldo',
@@ -214,7 +221,7 @@ class DashboardScreen extends ConsumerWidget {
                     context,
                     label: AppStrings.availableMoney,
                     value: '${net >= 0 ? '' : '-'}${net.abs().toStringAsFixed(2)} €',
-                    color: AppColors.neonCyan,
+                    color: accent,
                   ),
                   const SizedBox(width: AppSizes.lg),
                   _buildBalanceDetail(
@@ -330,7 +337,7 @@ class DashboardScreen extends ConsumerWidget {
           ),
           const SizedBox(height: AppSizes.xl),
           chartAsync.when(
-            loading: () => const SizedBox(height: 160, child: Center(child: CircularProgressIndicator(color: AppColors.neonCyan))),
+            loading: () => const SizedBox(height: 160, child: Center(child: CircularProgressIndicator())),
             error: (_, __) => const SizedBox(height: 160),
             data: (months) {
               final maxVal = months.fold(0.0, (m, e) => [m, e.income, e.expenses].reduce((a, b) => a > b ? a : b));
@@ -559,7 +566,8 @@ class DashboardScreen extends ConsumerWidget {
           children: active.asMap().entries.map((entry) {
             final i = entry.key;
             final budget = entry.value;
-            final cat = categories.where((c) => c.id == budget.categoryId).firstOrNull;
+            final _mbd = categories.where((c) => c.id == budget.categoryId).toList();
+            final cat = _mbd.isNotEmpty ? _mbd.first : null;
             final color = ColorMapper.getColor(cat?.color, fallback: AppColors.neonOrange);
             final icon = IconMapper.getIcon(cat?.icon);
             final label = budget.name ?? cat?.name ?? 'Presupuesto';

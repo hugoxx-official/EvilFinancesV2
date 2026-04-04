@@ -6,7 +6,7 @@ import '../../../core/constants/app_sizes.dart';
 import '../../../core/providers/security_providers.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../../core/widgets/neon_button.dart';
-import '../../../core/widgets/evil_logo.dart';
+import '../../../core/widgets/brand_logo.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -78,7 +78,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         p['useLogo'] == true
-                            ? EvilLogo(size: 120, color: p['color'] as Color, showText: false)
+                            ? BrandLogo(size: 120, color: p['color'] as Color)
                             : Container(
                                 padding: const EdgeInsets.all(AppSizes.xl),
                                 decoration: BoxDecoration(

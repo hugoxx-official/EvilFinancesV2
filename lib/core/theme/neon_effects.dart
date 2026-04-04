@@ -79,11 +79,12 @@ class NeonEffects {
   static BoxDecoration neonCardDecoration({
     Color? glowColor,
     double borderRadius = 16,
-    Color backgroundColor = AppColors.surface,
+    Color? backgroundColor,
   }) {
     final color = glowColor ?? AppColors.neonCyan;
+    final bg = backgroundColor ?? AppColors.surface;
     return BoxDecoration(
-      color: backgroundColor,
+      color: bg,
       borderRadius: BorderRadius.circular(borderRadius),
       border: Border.all(
         color: color.withOpacity(0.1),

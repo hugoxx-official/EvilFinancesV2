@@ -1,0 +1,22 @@
+flutter_launcher_icons:
+  # Android launcher icon
+  android: true
+  image_path_android: "assets/branding/logo.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#0A0E1A"   # fondo oscuro para el icono adaptativo
+  adaptive_icon_foreground: "assets/branding/logo.png"
+
+  # iOS icon
+  ios: false
+  image_path_ios: "assets/branding/logo.png"
+
+  # Web favicon e iconos PWA
+  web:
+    generate: true
+    image_path: "assets/branding/logo.png"
+    background_color: "#0A0E1A"
+    theme_color: "#22D3EE"
+
+  # Windows (opcional)
+  windows:
+    generate: false

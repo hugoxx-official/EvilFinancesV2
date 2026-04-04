@@ -134,4 +134,98 @@ class RuleRepository {
     }
     return null;
   }
+
+  /// Apply all active rules to ALL existing transactions in the database.
+  /// [onlyUncategorized] — if true, only touches transactions with no category_id.
+  /// [specificRuleId]   — if set, applies only that rule (ignores others).
+  /// Returns an [ApplyRulesResult] with detailed counts.
+  Future<ApplyRulesResult> applyAllToExisting({
+    bool onlyUncategorized = true,
+    String? specificRuleId,
+    void Function(int done, int total)? onProgress,
+  }) async {
+    final db = await _dbHelper.database;
+
+    // Load rules to apply
+    final allRules = await getAllRules();
+    final rulesToApply = specificRuleId != null
+        ? allRules.where((r) => r.id == specificRuleId && r.isActive).toList()
+        : allRules.where((r) => r.isActive).toList();
+
+    if (rulesToApply.isEmpty) {
+      return ApplyRulesResult(updated: 0, skipped: 0, rulesApplied: {});
+    }
+
+    // Load transactions (all or only uncategorized)
+    final String? whereClause =
+        onlyUncategorized ? "category_id IS NULL OR category_id = ''" : null;
+    final txMaps = await db.query(
+      'transactions',
+      columns: ['id', 'description', 'category_id'],
+      where: whereClause,
+    );
+
+    int updated = 0;
+    int skipped = 0;
+    final Map<String, int> rulesApplied = {};
+    final total = txMaps.length;
+
+    for (int i = 0; i < txMaps.length; i++) {
+      final txMap = txMaps[i];
+      final id = txMap['id'] as String;
+      final description = (txMap['description'] as String?) ?? '';
+
+      String? matchedCategoryId;
+      String? matchedRuleId;
+
+      for (final rule in rulesToApply) {
+        if (rule.matches(description)) {
+          matchedCategoryId = rule.actionValue;
+          matchedRuleId = rule.id;
+          break; // first matching rule wins (priority order)
+        }
+      }
+
+      if (matchedCategoryId != null && matchedRuleId != null) {
+        await db.update(
+          'transactions',
+          {
+            'category_id': matchedCategoryId,
+            'updated_at': DateTime.now().toIso8601String(),
+          },
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        await incrementApplied(matchedRuleId);
+        rulesApplied[matchedRuleId] = (rulesApplied[matchedRuleId] ?? 0) + 1;
+        updated++;
+      } else {
+        skipped++;
+      }
+
+      onProgress?.call(i + 1, total);
+    }
+
+    return ApplyRulesResult(
+      updated: updated,
+      skipped: skipped,
+      rulesApplied: rulesApplied,
+    );
+  }
+}
+
+/// Result of a bulk rule-application operation.
+class ApplyRulesResult {
+  final int updated;
+  final int skipped;
+  final Map<String, int> rulesApplied;
+
+  ApplyRulesResult({
+    required this.updated,
+    required this.skipped,
+    required this.rulesApplied,
+  });
+
+  int get total => updated + skipped;
+  bool get isEmpty => updated == 0;
 }

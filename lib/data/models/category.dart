@@ -12,6 +12,7 @@ class Category {
   final bool isSystem;
   final bool isActive;
   final List<String> keywords;
+  final String? investmentLinkId; // linked Investment.id — auto-creates portfolio entry on categorization
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -26,6 +27,7 @@ class Category {
     this.isSystem = false,
     this.isActive = true,
     this.keywords = const [],
+    this.investmentLinkId,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -51,6 +53,7 @@ class Category {
       isSystem: (map['is_system'] as int?) == 1,
       isActive: (map['is_active'] as int?) == 1,
       keywords: parseKeywords(map['keywords'] as String?),
+      investmentLinkId: map['investment_link_id'] as String?,
       createdAt: DateTime.parse(map['created_at'] as String),
       updatedAt: DateTime.parse(map['updated_at'] as String),
     );
@@ -68,6 +71,7 @@ class Category {
       'is_system': isSystem ? 1 : 0,
       'is_active': isActive ? 1 : 0,
       'keywords': keywords.isNotEmpty ? jsonEncode(keywords) : '[]',
+      'investment_link_id': investmentLinkId,
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt.toIso8601String(),
     };
@@ -82,6 +86,7 @@ class Category {
     int? sortOrder,
     bool? isActive,
     List<String>? keywords,
+    Object? investmentLinkId = _sentinel,
   }) {
     return Category(
       id: id,
@@ -94,13 +99,20 @@ class Category {
       isSystem: isSystem,
       isActive: isActive ?? this.isActive,
       keywords: keywords ?? this.keywords,
+      investmentLinkId: investmentLinkId == _sentinel
+          ? this.investmentLinkId
+          : investmentLinkId as String?,
       createdAt: createdAt,
       updatedAt: DateTime.now(),
     );
   }
 
   bool get isSubcategory => parentId != null;
+  bool get hasInvestmentLink => investmentLinkId != null && investmentLinkId!.isNotEmpty;
 }
+
+// Sentinel for copyWith nullable override
+const Object _sentinel = Object();
 
 /// Budget model
 class Budget {
@@ -114,6 +126,7 @@ class Budget {
   final double spent;
   final double alertThreshold;
   final bool isActive;
+  final bool isRecurring; // repite cada mes automáticamente
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -128,6 +141,7 @@ class Budget {
     this.spent = 0,
     this.alertThreshold = 0.8,
     this.isActive = true,
+    this.isRecurring = false,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -144,6 +158,7 @@ class Budget {
       spent: (map['spent'] as num?)?.toDouble() ?? 0,
       alertThreshold: (map['alert_threshold'] as num?)?.toDouble() ?? 0.8,
       isActive: (map['is_active'] as int?) == 1,
+      isRecurring: (map['is_recurring'] as int?) == 1,
       createdAt: DateTime.parse(map['created_at'] as String),
       updatedAt: DateTime.parse(map['updated_at'] as String),
     );
@@ -161,9 +176,23 @@ class Budget {
       'spent': spent,
       'alert_threshold': alertThreshold,
       'is_active': isActive ? 1 : 0,
+      'is_recurring': isRecurring ? 1 : 0,
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt.toIso8601String(),
     };
+  }
+
+  Budget copyWith({double? spent, double? amount, bool? isActive}) {
+    return Budget(
+      id: id, name: name, categoryId: categoryId,
+      amount: amount ?? this.amount, period: period,
+      month: month, year: year,
+      spent: spent ?? this.spent,
+      alertThreshold: alertThreshold,
+      isActive: isActive ?? this.isActive,
+      isRecurring: isRecurring,
+      createdAt: createdAt, updatedAt: DateTime.now(),
+    );
   }
 
   double get remaining => amount - spent;

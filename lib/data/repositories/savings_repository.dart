@@ -45,6 +45,7 @@ class SavingsRepository {
       'date': now.toIso8601String(),
       'notes': notes,
       'created_at': now.toIso8601String(),
+      'updated_at': now.toIso8601String(),
     });
     // Update goal current_amount
     await db.rawUpdate(

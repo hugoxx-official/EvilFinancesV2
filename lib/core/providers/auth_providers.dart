@@ -1,39 +1,68 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
 
 /// Estado del usuario local
 class LocalUser {
   final String displayName;
   final String email;
   final DateTime registeredAt;
+  final bool isOnlineAccount;   // true = registrado contra el backend
+  final String? backendToken;   // token JWT / sesión del backend
+  final String? backendUrl;     // URL del backend que usó para registrarse
 
   const LocalUser({
     required this.displayName,
     required this.email,
     required this.registeredAt,
+    this.isOnlineAccount = false,
+    this.backendToken,
+    this.backendUrl,
   });
 
   Map<String, dynamic> toJson() => {
         'displayName': displayName,
         'email': email,
         'registeredAt': registeredAt.toIso8601String(),
+        'isOnlineAccount': isOnlineAccount,
+        if (backendToken != null) 'backendToken': backendToken,
+        if (backendUrl != null) 'backendUrl': backendUrl,
       };
 
   factory LocalUser.fromJson(Map<String, dynamic> json) => LocalUser(
         displayName: json['displayName'] as String? ?? 'Usuario',
         email: json['email'] as String? ?? '',
         registeredAt: DateTime.tryParse(json['registeredAt'] as String? ?? '') ?? DateTime.now(),
+        isOnlineAccount: json['isOnlineAccount'] as bool? ?? false,
+        backendToken: json['backendToken'] as String?,
+        backendUrl: json['backendUrl'] as String?,
+      );
+
+  LocalUser copyWith({
+    String? displayName,
+    String? email,
+    bool? isOnlineAccount,
+    String? backendToken,
+    String? backendUrl,
+  }) =>
+      LocalUser(
+        displayName: displayName ?? this.displayName,
+        email: email ?? this.email,
+        registeredAt: registeredAt,
+        isOnlineAccount: isOnlineAccount ?? this.isOnlineAccount,
+        backendToken: backendToken ?? this.backendToken,
+        backendUrl: backendUrl ?? this.backendUrl,
       );
 }
 
 /// Estado completo de autenticación
 class AuthState {
   final bool isLoggedIn;
-  final bool hasAccount;      // ¿Ya se registró alguna vez?
+  final bool hasAccount;
   final bool isInitialized;
   final LocalUser? user;
-  final bool hasPassword;     // ¿Tiene contraseña de login configurada?
+  final bool hasPassword;
 
   const AuthState({
     this.isLoggedIn = false,
@@ -85,7 +114,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       );
 
       if (userJson == null) {
-        // Primera vez: no hay cuenta registrada
+        // Primera vez: no hay cuenta registrada — redirigir a registro
         state = state.copyWith(
           hasAccount: false,
           isLoggedIn: false,
@@ -97,9 +126,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
       final user = LocalUser.fromJson(jsonDecode(userJson) as Map<String, dynamic>);
       final hasPassword = passwordHash != null && passwordHash.isNotEmpty;
-
-      // Si hay sesión activa y no tiene contraseña, entrar directamente
-      // Si tiene contraseña, la sesión activa le deja entrar sin pedirla de nuevo
       final isLoggedIn = session == 'true';
 
       state = state.copyWith(
@@ -117,13 +143,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  /// Registrar cuenta local nueva
+  // ─── Registro local (solo en este dispositivo) ──────────────────────────────
   Future<bool> register(String displayName, String email, {String? password}) async {
     try {
       final user = LocalUser(
         displayName: displayName.trim(),
         email: email.trim().toLowerCase(),
         registeredAt: DateTime.now(),
+        isOnlineAccount: false,
       );
       await _storage.write(key: _keyUser, value: jsonEncode(user.toJson()));
       await _storage.write(key: _keySession, value: 'true');
@@ -144,12 +171,117 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  /// Iniciar sesión con contraseña (si está configurada)
+  // ─── Registro online (contra el backend) ────────────────────────────────────
+  /// Registra la cuenta en el backend y la guarda localmente.
+  /// Devuelve null si OK, o un mensaje de error.
+  Future<String?> registerOnline({
+    required String displayName,
+    required String email,
+    required String password,
+    required String backendUrl,
+  }) async {
+    try {
+      final url = _normalizeUrl(backendUrl);
+      final resp = await http.post(
+        Uri.parse('$url/api/auth/register'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'display_name': displayName.trim(),
+          'email': email.trim().toLowerCase(),
+          'password': password,
+        }),
+      ).timeout(const Duration(seconds: 10));
+
+      if (resp.statusCode == 200 || resp.statusCode == 201) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final token = data['token'] as String?;
+        if (token == null) return 'El servidor no devolvió token';
+
+        final user = LocalUser(
+          displayName: displayName.trim(),
+          email: email.trim().toLowerCase(),
+          registeredAt: DateTime.now(),
+          isOnlineAccount: true,
+          backendToken: token,
+          backendUrl: url,
+        );
+        await _storage.write(key: _keyUser, value: jsonEncode(user.toJson()));
+        await _storage.write(key: _keySession, value: 'true');
+        await _storage.write(key: _keyPassword, value: _hash(password));
+
+        state = state.copyWith(
+          hasAccount: true,
+          isLoggedIn: true,
+          user: user,
+          hasPassword: true,
+        );
+        return null; // éxito
+      } else {
+        final body = jsonDecode(resp.body) as Map<String, dynamic>? ?? {};
+        return body['error'] as String? ?? 'Error ${resp.statusCode}';
+      }
+    } on Exception catch (e) {
+      return 'No se pudo conectar al servidor: $e';
+    }
+  }
+
+  // ─── Login online ────────────────────────────────────────────────────────────
+  /// Inicia sesión contra el backend. Devuelve null si OK, o un mensaje de error.
+  Future<String?> loginOnline({
+    required String email,
+    required String password,
+    required String backendUrl,
+  }) async {
+    try {
+      final url = _normalizeUrl(backendUrl);
+      final resp = await http.post(
+        Uri.parse('$url/api/auth/login'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'email': email.trim().toLowerCase(),
+          'password': password,
+        }),
+      ).timeout(const Duration(seconds: 10));
+
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final token = data['token'] as String?;
+        final displayName = data['display_name'] as String? ?? email;
+        if (token == null) return 'El servidor no devolvió token';
+
+        final user = LocalUser(
+          displayName: displayName,
+          email: email.trim().toLowerCase(),
+          registeredAt: DateTime.now(),
+          isOnlineAccount: true,
+          backendToken: token,
+          backendUrl: url,
+        );
+        await _storage.write(key: _keyUser, value: jsonEncode(user.toJson()));
+        await _storage.write(key: _keySession, value: 'true');
+        await _storage.write(key: _keyPassword, value: _hash(password));
+
+        state = state.copyWith(
+          hasAccount: true,
+          isLoggedIn: true,
+          user: user,
+          hasPassword: true,
+        );
+        return null; // éxito
+      } else {
+        final body = jsonDecode(resp.body) as Map<String, dynamic>? ?? {};
+        return body['error'] as String? ?? 'Error ${resp.statusCode}';
+      }
+    } on Exception catch (e) {
+      return 'No se pudo conectar al servidor: $e';
+    }
+  }
+
+  // ─── Login local con contraseña ──────────────────────────────────────────────
   Future<bool> login(String password) async {
     try {
       final storedHash = await _storage.read(key: _keyPassword);
       if (storedHash == null || storedHash.isEmpty) {
-        // Sin contraseña configurada: login automático
         await _storage.write(key: _keySession, value: 'true');
         state = state.copyWith(isLoggedIn: true);
         return true;
@@ -180,11 +312,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// Actualizar nombre del usuario
   Future<void> updateDisplayName(String newName) async {
     if (state.user == null) return;
-    final updated = LocalUser(
-      displayName: newName.trim(),
-      email: state.user!.email,
-      registeredAt: state.user!.registeredAt,
-    );
+    final updated = state.user!.copyWith(displayName: newName.trim());
     await _storage.write(key: _keyUser, value: jsonEncode(updated.toJson()));
     state = state.copyWith(user: updated);
   }
@@ -200,22 +328,26 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  /// Eliminar contraseña (dejar sin protección)
   Future<void> removePassword() async {
     await _storage.delete(key: _keyPassword);
     state = state.copyWith(hasPassword: false);
   }
 
-  /// Verificar contraseña actual (para cambiarla)
   Future<bool> verifyPassword(String password) async {
     final stored = await _storage.read(key: _keyPassword);
     if (stored == null || stored.isEmpty) return true;
     return _hash(password) == stored;
   }
 
-  // Hash simple (en producción usar bcrypt o similar)
+  // ─── Helpers ─────────────────────────────────────────────────────────────────
+  String _normalizeUrl(String url) {
+    var u = url.trim();
+    if (!u.startsWith('http')) u = 'http://$u';
+    if (u.endsWith('/')) u = u.substring(0, u.length - 1);
+    return u;
+  }
+
   String _hash(String input) {
-    // XOR simple con salt — suficiente para almacenamiento local
     final bytes = utf8.encode('evil_salt_v1_$input');
     int hash = 0;
     for (final b in bytes) {

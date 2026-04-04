@@ -11,11 +11,13 @@ import 'import_review_screen.dart';
 class CsvColumnMappingScreen extends ConsumerStatefulWidget {
   final CsvParseResult csvResult;
   final String fileName;
+  final String? preselectedAccountId;
 
   const CsvColumnMappingScreen({
     super.key,
     required this.csvResult,
     required this.fileName,
+    this.preselectedAccountId,
   });
 
   @override
@@ -232,6 +234,7 @@ class _CsvColumnMappingScreenState extends ConsumerState<CsvColumnMappingScreen>
       builder: (ctx) => ImportReviewScreen(
         parsedTransactions: transactions,
         sourceFile: widget.fileName,
+        preselectedAccountId: widget.preselectedAccountId,
       ),
     ));
   }

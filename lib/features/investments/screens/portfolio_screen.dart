@@ -145,7 +145,8 @@ class PortfolioScreen extends ConsumerWidget {
   }
 
   Widget _buildOperationTile(BuildContext context, InvestmentOperation o, List<Investment> investments) {
-    final inv = investments.where((i) => i.id == o.investmentId).firstOrNull;
+    final _mi = investments.where((i) => i.id == o.investmentId).toList();
+    final inv = _mi.isNotEmpty ? _mi.first : null;
     final isGreen = o.type == 'buy' || o.type == 'dividend';
     final color = isGreen ? AppColors.neonGreen : AppColors.neonPink;
     final icon = o.type == 'buy' ? Icons.add_circle_rounded : o.type == 'sell' ? Icons.remove_circle_rounded : Icons.monetization_on_rounded;

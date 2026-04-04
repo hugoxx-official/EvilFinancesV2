@@ -32,6 +32,8 @@ class NeonCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Use theme primary color as fallback so cards change with the theme
+    final effectiveGlow = glowColor ?? Theme.of(context).colorScheme.primary;
     return Container(
       width: width,
       height: height,
@@ -41,11 +43,11 @@ class NeonCard extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(borderRadius),
-          splashColor: (glowColor ?? AppColors.neonCyan).withOpacity(0.08),
-          highlightColor: (glowColor ?? AppColors.neonCyan).withOpacity(0.04),
+          splashColor: effectiveGlow.withOpacity(0.08),
+          highlightColor: effectiveGlow.withOpacity(0.04),
           child: Container(
             decoration: NeonEffects.neonCardDecoration(
-              glowColor: glowColor,
+              glowColor: effectiveGlow,
               borderRadius: borderRadius,
             ),
             child: ClipRRect(

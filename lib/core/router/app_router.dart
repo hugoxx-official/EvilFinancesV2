@@ -18,6 +18,7 @@ import '../../features/imports/screens/import_select_screen.dart';
 import '../../features/settings/screens/settings_screen.dart';
 import '../../features/settings/screens/about_screen.dart';
 import '../../features/notifications/screens/notifications_screen.dart';
+import '../../features/projection/screens/projection_screen.dart';
 import '../../features/security/screens/pin_lock_screen.dart';
 import '../../features/onboarding/screens/onboarding_screen.dart';
 import '../../features/auth/screens/login_screen.dart';
@@ -39,7 +40,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       final hasSeenOnboarding = securityState.hasSeenOnboarding;
       final isLocked = securityState.isLocked && securityState.isPinConfigured;
-      final needsLogin = authState.hasAccount && authState.hasPassword && !authState.isLoggedIn;
+      // Require login/register any time the user isn't authenticated
+      final needsLogin = !authState.isLoggedIn;
 
       final isGoingToOnboarding = uri == '/onboarding';
       final isGoingToPin = uri == '/pin';
@@ -51,8 +53,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return isGoingToOnboarding ? null : '/onboarding';
       }
 
-      // 2. Si hay cuenta con contraseña y no ha iniciado sesión → login
-      if (needsLogin && !isGoingToLogin) {
+      // 2. Si no ha iniciado sesión (sin cuenta o con cuenta+contraseña) → login/register
+      if (needsLogin && !isGoingToLogin && !isGoingToRegister) {
         return '/login';
       }
 
@@ -171,6 +173,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: '/about',
             pageBuilder: (context, state) => const NoTransitionPage(
               child: AboutScreen(),
+            ),
+          ),
+          GoRoute(
+            path: '/projection',
+            pageBuilder: (context, state) => const NoTransitionPage(
+              child: ProjectionScreen(),
             ),
           ),
         ],

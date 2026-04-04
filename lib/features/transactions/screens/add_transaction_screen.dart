@@ -11,6 +11,7 @@ import '../../../core/providers/database_providers.dart';
 import '../../../data/models/transaction.dart' as db;
 import '../../../data/models/category.dart';
 import '../../../data/models/account.dart';
+import '../../../data/services/categorization_service.dart';
 
 class AddTransactionScreen extends ConsumerStatefulWidget {
   final db.Transaction? editTransaction;
@@ -40,11 +41,17 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
   String _selectedAccountId = 'acc_bank_main';
   String? _transferAccountId;
 
+  // AI suggestion state
+  Category? _aiSuggestedCategory;
+  double _aiConfidence = 0.0;
+  bool _aiSuggestionDismissed = false;
+
   @override
   void initState() {
     super.initState();
     _selectedType = widget.initialType ?? 'expense';
-    
+    _descriptionController.addListener(_onDescriptionChanged);
+
     if (widget.editTransaction != null) {
       final tx = widget.editTransaction!;
       _selectedType = tx.type;
@@ -91,7 +98,10 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
             NeonMoneyInput(controller: _amountController, label: 'Importe', autofocus: true),
             const SizedBox(height: AppSizes.lg),
             NeonInput(controller: _descriptionController, label: 'Descripción', hint: 'Ej: Compra en supermercado', prefixIcon: Icons.description_rounded),
-            const SizedBox(height: AppSizes.lg),
+            const SizedBox(height: AppSizes.sm),
+
+            // AI categorization suggestion
+            _buildAISuggestion(),
 
             // Category picker - now functional
             _buildCategoryPicker(),
@@ -175,7 +185,8 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       loading: () => NeonInput(label: 'Cuenta', hint: 'Cargando...', prefixIcon: Icons.account_balance_rounded, readOnly: true, onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cargando cuentas...')))),
       error: (_, __) => NeonInput(label: 'Cuenta', hint: 'Error', prefixIcon: Icons.account_balance_rounded, readOnly: true, onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Error cargando cuentas')))),
       data: (accounts) {
-        final current = accounts.where((a) => a.id == _selectedAccountId).firstOrNull;
+        final _ma = accounts.where((a) => a.id == _selectedAccountId).toList();
+        final current = _ma.isNotEmpty ? _ma.first : null;
         return GestureDetector(
           onTap: () => _showAccountSheet(accounts, false),
           child: Container(
@@ -203,7 +214,8 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       loading: () => NeonInput(label: 'Cuenta destino', hint: 'Cargando...', prefixIcon: Icons.arrow_forward_rounded, readOnly: true, onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cargando cuentas destino...')))),
       error: (_, __) => NeonInput(label: 'Cuenta destino', hint: 'Error', prefixIcon: Icons.arrow_forward_rounded, readOnly: true, onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Error cargando cuentas destino')))),
       data: (accounts) {
-        final current = accounts.where((a) => a.id == _transferAccountId).firstOrNull;
+        final _mt = accounts.where((a) => a.id == _transferAccountId).toList();
+        final current = _mt.isNotEmpty ? _mt.first : null;
         return GestureDetector(
           onTap: () => _showAccountSheet(accounts, true),
           child: Container(
@@ -325,6 +337,8 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
               onTap: () => setState(() {
                 _selectedType = type.$1;
                 _selectedCategory = null; // reset when type changes
+                _aiSuggestedCategory = null;
+                _aiSuggestionDismissed = false;
               }),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
@@ -435,6 +449,14 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       ref.invalidate(budgetsProvider);
     }
 
+    // Sync to investment portfolio if category is linked
+    if (tx.categoryId != null) {
+      final categories = ref.read(categoriesProvider).valueOrNull ?? [];
+      await ref.read(investmentLinkServiceProvider).syncFromTransaction(tx, categories);
+      ref.invalidate(investmentsProvider);
+      ref.invalidate(investmentOperationsProvider);
+    }
+
     ref.invalidate(recentTransactionsProvider);
     ref.invalidate(totalBalanceProvider);
     ref.invalidate(accountsProvider);
@@ -461,19 +483,167 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     }
   }
 
-  /// Auto-categorize based on keywords from the categories database
+  void _onDescriptionChanged() {
+    final text = _descriptionController.text;
+    if (text.length < 3) {
+      if (_aiSuggestedCategory != null) {
+        setState(() {
+          _aiSuggestedCategory = null;
+          _aiSuggestionDismissed = false;
+        });
+      }
+      return;
+    }
+
+    final categoriesAsync = ref.read(categoriesProvider);
+    categoriesAsync.whenData((categories) {
+      final rules = categories
+          .where((c) => c.keywords.isNotEmpty)
+          .map((c) => CategoryRule(
+                categoryId: c.id,
+                name: c.name,
+                keywords: c.keywords,
+                priority: c.type == _selectedType ? 10 : 0,
+              ))
+          .toList();
+
+      final result = CategorizationService.classify(
+        text,
+        null,
+        rules,
+        [],
+      );
+
+      if (result != null && result.confidence > 0.45 && _selectedCategory == null) {
+        final _mc2 = categories.where((c) => c.id == result.categoryId).toList();
+        final cat = _mc2.isNotEmpty ? _mc2.first : null;
+        if (cat != null && mounted) {
+          setState(() {
+            _aiSuggestedCategory = cat;
+            _aiConfidence = result.confidence;
+            _aiSuggestionDismissed = false;
+          });
+        }
+      } else if (mounted && _aiSuggestedCategory != null) {
+        setState(() => _aiSuggestedCategory = null);
+      }
+    });
+  }
+
+  Widget _buildAISuggestion() {
+    if (_aiSuggestedCategory == null ||
+        _aiSuggestionDismissed ||
+        _selectedCategory != null) {
+      return const SizedBox.shrink();
+    }
+
+    final cat = _aiSuggestedCategory!;
+    final catColor = ColorMapper.getColor(cat.color, fallback: AppColors.neonPurple);
+    final catIcon = IconMapper.getIcon(cat.icon);
+    final label = _aiConfidence >= 0.9
+        ? 'Alta'
+        : _aiConfidence >= 0.6
+            ? 'Media'
+            : 'Baja';
+    final labelColor = _aiConfidence >= 0.9
+        ? AppColors.neonGreen
+        : _aiConfidence >= 0.6
+            ? AppColors.neonCyan
+            : AppColors.neonOrange;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSizes.lg),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.neonPurple.withOpacity(0.06),
+        borderRadius: BorderRadius.circular(AppSizes.radiusMd),
+        border: Border.all(color: AppColors.neonPurple.withOpacity(0.25)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.auto_awesome_rounded, color: AppColors.neonPurple, size: 15),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: catColor.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(catIcon, color: catColor, size: 16),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Sugerencia IA',
+                    style: const TextStyle(color: AppColors.textMuted, fontSize: 10)),
+                Text(cat.name,
+                    style: const TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            decoration: BoxDecoration(
+              color: labelColor.withOpacity(0.15),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(label,
+                style: TextStyle(color: labelColor, fontSize: 10, fontWeight: FontWeight.w600)),
+          ),
+          const SizedBox(width: 6),
+          GestureDetector(
+            onTap: () => setState(() {
+              _selectedCategory = cat;
+              _aiSuggestedCategory = null;
+            }),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              decoration: BoxDecoration(
+                color: AppColors.neonCyan.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: const Text('Usar',
+                  style: TextStyle(color: AppColors.neonCyan, fontSize: 11, fontWeight: FontWeight.w700)),
+            ),
+          ),
+          const SizedBox(width: 4),
+          GestureDetector(
+            onTap: () => setState(() => _aiSuggestionDismissed = true),
+            child: const Padding(
+              padding: EdgeInsets.all(4),
+              child: Icon(Icons.close_rounded, color: AppColors.textMuted, size: 15),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Auto-categorize using the CategorizationService (fallback when no category selected on save)
   Future<String?> _autoCategorize(String description) async {
+    // 1. Check user-created rules first (highest priority)
+    final ruleMatch = await ref.read(ruleRepositoryProvider).applyRules(description);
+    if (ruleMatch != null) return ruleMatch;
+
+    // 2. Fall back to keyword-based categorization from category definitions
     final categoriesAsync = ref.read(categoriesProvider);
     return categoriesAsync.whenOrNull(data: (categories) {
-      final descLower = description.toLowerCase();
-      for (final cat in categories) {
-        for (final keyword in cat.keywords) {
-          if (keyword.isNotEmpty && descLower.contains(keyword.toLowerCase())) {
-            return cat.id;
-          }
-        }
-      }
-      return null;
+      final rules = categories
+          .where((c) => c.keywords.isNotEmpty)
+          .map((c) => CategoryRule(
+                categoryId: c.id,
+                name: c.name,
+                keywords: c.keywords,
+                priority: c.type == _selectedType ? 10 : 0,
+              ))
+          .toList();
+      final result = CategorizationService.classify(description, null, rules, []);
+      return result?.categoryId;
     });
   }
 }

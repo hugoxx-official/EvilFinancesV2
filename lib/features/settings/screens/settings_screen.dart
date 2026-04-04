@@ -8,6 +8,7 @@ import '../../../core/providers/security_providers.dart';
 import '../../../core/providers/sync_providers.dart';
 import '../../../core/providers/theme_providers.dart';
 import '../../../core/providers/auth_providers.dart';
+import '../../../core/theme/app_themes.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -19,6 +20,8 @@ class SettingsScreen extends ConsumerWidget {
     final rulesAsync = ref.watch(rulesProvider);
     final settingsAsync = ref.watch(settingsProvider);
     final currentHue = ref.watch(themeHueProvider);
+    final currentThemeId = ref.watch(selectedThemeIdProvider);
+    final currentThemeColors = AppThemes.colorsOf(currentThemeId);
     final authState = ref.watch(authProvider);
 
     // Dynamic counts
@@ -69,12 +72,42 @@ class SettingsScreen extends ConsumerWidget {
               _divider(),
 
               _sectionLabel(context, 'APARIENCIA'),
-              _settingsTile(context, Icons.dark_mode_rounded, 'Tema', 'Oscuro (Evil)', AppColors.neonPurple, null),
+              // Theme selector
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: currentThemeColors.accent.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.palette_rounded, color: currentThemeColors.accent, size: 20),
+                ),
+                title: const Text('Tema Visual'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        color: currentThemeColors.accent,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.borderMedium),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(currentThemeColors.displayName,
+                        style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
+                    const SizedBox(width: 4),
+                    const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted, size: 20),
+                  ],
+                ),
+                onTap: () => _showThemePicker(context, ref, currentThemeId),
+              ),
               _settingsSlider(context, Icons.auto_awesome_rounded, 'Intensidad neón', getDouble('neon_intensity', 0.7), AppColors.neonCyan, (v) async {
                 await ref.read(settingsRepositoryProvider).saveSetting('neon_intensity', v.toString());
                 ref.invalidate(settingsProvider);
               }),
-              _settingsTile(context, Icons.palette_rounded, 'Color del Tema', 'Rojo Neón (Evil)', AppColors.neonCyan, null),
               _settingsSwitch(context, Icons.view_compact_rounded, 'Modo compacto', getBool('compact_mode', false), AppColors.neonOrange, (v) async {
                 await ref.read(settingsRepositoryProvider).saveSetting('compact_mode', v.toString());
                 ref.invalidate(settingsProvider);
@@ -96,10 +129,12 @@ class SettingsScreen extends ConsumerWidget {
               _sectionLabel(context, 'CUENTA'),
               _settingsTile(
                 context,
-                Icons.person_rounded,
+                authState.user?.isOnlineAccount == true ? Icons.cloud_circle_rounded : Icons.person_rounded,
                 'Perfil',
-                authState.user?.displayName ?? 'Sin cuenta',
-                AppColors.neonCyan,
+                authState.user != null
+                    ? '${authState.user!.displayName}${authState.user!.isOnlineAccount ? ' · Nube' : ' · Local'}'
+                    : 'Sin cuenta',
+                authState.user?.isOnlineAccount == true ? AppColors.neonCyan : AppColors.neonPurple,
                 () => _showProfileDialog(context, ref, authState),
               ),
               _settingsTile(
@@ -470,6 +505,24 @@ class SettingsScreen extends ConsumerWidget {
             if (authState.user != null) ...[
               Text('Email: ${authState.user!.email.isEmpty ? 'No configurado' : authState.user!.email}',
                   style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
+              const SizedBox(height: 6),
+              Row(children: [
+                Icon(
+                  authState.user!.isOnlineAccount ? Icons.cloud_done_rounded : Icons.phone_android_rounded,
+                  size: 14,
+                  color: authState.user!.isOnlineAccount ? AppColors.neonCyan : AppColors.textMuted,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  authState.user!.isOnlineAccount
+                      ? 'Cuenta en servidor (${authState.user!.backendUrl ?? ''})'
+                      : 'Cuenta local (solo en este dispositivo)',
+                  style: TextStyle(
+                    color: authState.user!.isOnlineAccount ? AppColors.neonCyan : AppColors.textMuted,
+                    fontSize: 12,
+                  ),
+                ),
+              ]),
               const SizedBox(height: AppSizes.md),
             ],
             TextField(
@@ -640,6 +693,232 @@ class SettingsScreen extends ConsumerWidget {
       ),
     );
   }
+
+  void _showThemePicker(BuildContext context, WidgetRef ref, AppThemeId currentId) {
+    final premiumUnlocked = ref.read(premiumUnlockedProvider);
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surfaceElevated,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppSizes.radiusXxl)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.75,
+        maxChildSize: 0.9,
+        builder: (_, sc) => Column(
+          children: [
+            const SizedBox(height: AppSizes.md),
+            Container(
+              width: 40, height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.borderMedium,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: AppSizes.md),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: AppSizes.lg),
+              child: Row(children: [
+                Icon(Icons.palette_rounded, color: AppColors.textSecondary, size: 20),
+                SizedBox(width: AppSizes.sm),
+                Text('Seleccionar Tema',
+                    style: TextStyle(color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w600)),
+              ]),
+            ),
+            const SizedBox(height: AppSizes.md),
+            Expanded(
+              child: ListView(
+                controller: sc,
+                padding: const EdgeInsets.symmetric(horizontal: AppSizes.md),
+                children: AppThemes.all.map((pair) {
+                  final (id, colors) = pair;
+                  final isSelected = id == currentId;
+                  final isPremium = id.isPremium;
+                  final isLocked = isPremium && !premiumUnlocked;
+
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: AppSizes.sm),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(AppSizes.radiusLg),
+                      onTap: () async {
+                        if (isLocked) {
+                          Navigator.pop(ctx);
+                          _showPremiumUnlockDialog(context, ref, id);
+                          return;
+                        }
+                        await ref.read(selectedThemeIdProvider.notifier).setTheme(id);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(AppSizes.md),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? colors.accent.withOpacity(0.1)
+                              : AppColors.surface,
+                          borderRadius: BorderRadius.circular(AppSizes.radiusLg),
+                          border: Border.all(
+                            color: isSelected
+                                ? colors.accent
+                                : isPremium
+                                    ? colors.accent.withOpacity(0.35)
+                                    : AppColors.borderSubtle,
+                            width: isSelected || isPremium ? 2 : 1,
+                          ),
+                        ),
+                        child: Row(children: [
+                          Container(
+                            width: 48, height: 48,
+                            decoration: BoxDecoration(
+                              gradient: colors.primaryGradient,
+                              borderRadius: BorderRadius.circular(AppSizes.radiusMd),
+                            ),
+                            child: isLocked
+                                ? const Icon(Icons.lock_rounded, color: Colors.white, size: 20)
+                                : isSelected
+                                    ? const Icon(Icons.check_rounded, color: Colors.white, size: 22)
+                                    : null,
+                          ),
+                          const SizedBox(width: AppSizes.md),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Row(children: [
+                                Text(colors.displayName,
+                                    style: TextStyle(
+                                      color: isSelected ? colors.accent : AppColors.textPrimary,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 15,
+                                    )),
+                                if (isPremium) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      gradient: colors.primaryGradient,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      isLocked ? '🔒 PREMIUM' : '✦ PREMIUM',
+                                      style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800),
+                                    ),
+                                  ),
+                                ],
+                              ]),
+                              const SizedBox(height: 4),
+                              if (isLocked)
+                                const Text('Introduce código para desbloquear',
+                                    style: TextStyle(color: AppColors.textMuted, fontSize: 11))
+                              else
+                                Row(children: [
+                                  _colorChip(colors.accent),
+                                  const SizedBox(width: 4),
+                                  _colorChip(colors.accentSecondary),
+                                  const SizedBox(width: 4),
+                                  _colorChip(colors.bgPrimary, border: true),
+                                  const SizedBox(width: 4),
+                                  _colorChip(colors.incomeColor),
+                                  const SizedBox(width: 4),
+                                  _colorChip(colors.expenseColor),
+                                ]),
+                            ]),
+                          ),
+                          if (isSelected)
+                            Icon(Icons.radio_button_checked_rounded, color: colors.accent, size: 20)
+                          else if (isLocked)
+                            const Icon(Icons.lock_rounded, color: AppColors.textMuted, size: 20)
+                          else
+                            const Icon(Icons.radio_button_unchecked_rounded, color: AppColors.textMuted, size: 20),
+                        ]),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showPremiumUnlockDialog(BuildContext context, WidgetRef ref, AppThemeId themeId) {
+    final codeController = TextEditingController();
+    String? errorText;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Row(children: [
+            Icon(Icons.diamond_rounded, color: Color(0xFFBB86FC)),
+            SizedBox(width: 8),
+            Text('Desbloquear Obsidian Ultra'),
+          ]),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Este tema premium requiere un código de acceso especial.',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: codeController,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                maxLength: 4,
+                decoration: InputDecoration(
+                  labelText: 'Código de acceso',
+                  prefixIcon: const Icon(Icons.lock_open_rounded),
+                  errorText: errorText,
+                ),
+                onChanged: (_) => setS(() => errorText = null),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final unlocked = await ref
+                    .read(premiumUnlockedProvider.notifier)
+                    .tryUnlock(codeController.text.trim());
+                if (unlocked) {
+                  await ref.read(selectedThemeIdProvider.notifier).setTheme(themeId);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('✦ Tema Obsidian Ultra desbloqueado'),
+                        backgroundColor: Color(0xFF7C4DFF),
+                      ),
+                    );
+                  }
+                } else {
+                  setS(() => errorText = 'Código incorrecto');
+                }
+              },
+              child: const Text('Desbloquear'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _colorChip(Color color, {bool border = false}) => Container(
+        width: 14,
+        height: 14,
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+          border: border ? Border.all(color: AppColors.borderMedium) : null,
+        ),
+      );
 
   void _showBackendUrlDialog(BuildContext context, WidgetRef ref, String? currentUrl) {
     final TextEditingController urlCtrl = TextEditingController(text: currentUrl ?? 'http://127.0.0.1:8080/api/sync');

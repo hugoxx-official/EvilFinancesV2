@@ -245,4 +245,81 @@ class InvestmentRepository {
     final investments = await getAllInvestments();
     return investments.fold<double>(0.0, (sum, inv) => sum + inv.totalInvested);
   }
+
+  /// Called when a transaction is categorized with a category that has an
+  /// investment_link_id. Creates or updates the linked investment and adds
+  /// an operation derived from the transaction.
+  ///
+  /// [investmentId]  — the Investment.id stored in category.investmentLinkId
+  /// [txId]          — transaction id (used to avoid duplicate operations)
+  /// [amount]        — transaction amount (always positive)
+  /// [txType]        — transaction type: expense/investment_buy → 'buy';
+  ///                   income/dividend → 'dividend'; sell → 'sell'
+  /// [date]          — transaction date
+  /// [description]   — used as investment name if it doesn't exist yet
+  /// [accountId]     — account to attach investment to
+  Future<void> addOperationFromTransaction({
+    required String investmentId,
+    required String txId,
+    required double amount,
+    required String txType,
+    required DateTime date,
+    String? description,
+    String? accountId,
+  }) async {
+    final db = await _dbHelper.database;
+
+    // Determine operation type from transaction type
+    final String opType;
+    if (txType == 'income' || txType == 'dividend') {
+      opType = 'dividend';
+    } else if (txType == 'sell') {
+      opType = 'sell';
+    } else {
+      opType = 'buy'; // expense, investment_buy, etc.
+    }
+
+    // Ensure the investment exists (create with defaults if not)
+    final existing = await _getInvestment(investmentId);
+    if (existing == null) {
+      final now = DateTime.now().toIso8601String();
+      await db.insert('investments', {
+        'id': investmentId,
+        'name': description ?? 'Inversión vinculada',
+        'ticker': null,
+        'type': 'fund',
+        'account_id': accountId,
+        'total_invested': 0.0,
+        'current_value': 0.0,
+        'units': 0.0,
+        'avg_price': 0.0,
+        'currency': 'EUR',
+        'notes': 'Creada automáticamente por categorización',
+        'is_active': 1,
+        'created_at': now,
+        'updated_at': now,
+      });
+    }
+
+    // Avoid duplicate operations for the same transaction
+    final dupCheck = await db.query(
+      'investment_operations',
+      where: 'notes = ?',
+      whereArgs: ['tx:$txId'],
+      limit: 1,
+    );
+    if (dupCheck.isNotEmpty) return;
+
+    // Insert the operation
+    final op = InvestmentOperation(
+      id: 'op_${txId}_$opType',
+      investmentId: investmentId,
+      type: opType,
+      amount: amount,
+      date: date,
+      notes: 'tx:$txId',
+      createdAt: DateTime.now(),
+    );
+    await addOperation(op);
+  }
 }

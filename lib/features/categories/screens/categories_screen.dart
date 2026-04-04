@@ -7,6 +7,7 @@ import '../../../core/widgets/neon_card.dart';
 import '../../../core/providers/database_providers.dart';
 import '../../../core/utils/icon_color_mapper.dart';
 import '../../../data/models/category.dart';
+import '../../../data/repositories/investment_repository.dart';
 
 class CategoriesScreen extends ConsumerWidget {
   const CategoriesScreen({super.key});
@@ -79,6 +80,19 @@ class CategoriesScreen extends ConsumerWidget {
                     Text(cat.keywords.join(', '), style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11)),
                 ]),
               ),
+              if (cat.hasInvestmentLink)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(color: AppColors.neonPurple.withOpacity(0.12), borderRadius: BorderRadius.circular(AppSizes.radiusFull)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: const [
+                      Icon(Icons.trending_up_rounded, color: AppColors.neonPurple, size: 11),
+                      SizedBox(width: 3),
+                      Text('Portfolio', style: TextStyle(color: AppColors.neonPurple, fontSize: 10, fontWeight: FontWeight.w600)),
+                    ]),
+                  ),
+                ),
               if (cat.isSystem)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -245,6 +259,17 @@ class CategoriesScreen extends ConsumerWidget {
               },
             ),
             ListTile(
+              leading: Icon(Icons.trending_up_rounded, color: AppColors.neonPurple),
+              title: Text(cat.hasInvestmentLink ? 'Cambiar/quitar vínculo portfolio' : 'Vincular a inversión'),
+              subtitle: cat.hasInvestmentLink
+                  ? const Text('Activo vinculado — movimientos se registran en portfolio', style: TextStyle(fontSize: 11))
+                  : const Text('Los movimientos de esta categoría se añadirán al portfolio', style: TextStyle(fontSize: 11)),
+              onTap: () {
+                Navigator.pop(context);
+                _showInvestmentLinkSheet(context, ref, cat);
+              },
+            ),
+            ListTile(
               leading: Icon(Icons.copy_rounded, color: AppColors.neonPurple),
               title: const Text('Duplicar'),
               onTap: () async {
@@ -285,6 +310,146 @@ class CategoriesScreen extends ConsumerWidget {
           ]),
         );
       },
+    );
+  }
+
+  void _showInvestmentLinkSheet(BuildContext context, WidgetRef ref, Category cat) {
+    final investmentsAsync = ref.read(investmentsProvider);
+    final investments = investmentsAsync.valueOrNull ?? [];
+    final nameController = TextEditingController();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surfaceElevated,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: AppColors.textMuted, borderRadius: BorderRadius.circular(2)))),
+              const SizedBox(height: AppSizes.xl),
+              Row(children: [
+                const Icon(Icons.trending_up_rounded, color: AppColors.neonPurple, size: 22),
+                const SizedBox(width: 10),
+                Text('Vincular a Inversión', style: Theme.of(ctx).textTheme.headlineSmall),
+              ]),
+              const SizedBox(height: 8),
+              Text(
+                'Al categorizar un movimiento como "${cat.name}", se añadirá automáticamente una operación en el portfolio.',
+                style: Theme.of(ctx).textTheme.bodySmall,
+              ),
+              const SizedBox(height: AppSizes.xl),
+
+              // Existing investments
+              if (investments.isNotEmpty) ...[
+                Text('Seleccionar inversión existente', style: Theme.of(ctx).textTheme.labelMedium),
+                const SizedBox(height: AppSizes.sm),
+                ...investments.map((inv) {
+                  final isLinked = cat.investmentLinkId == inv.id;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: AppSizes.sm),
+                    child: GestureDetector(
+                      onTap: () async {
+                        final updated = cat.copyWith(investmentLinkId: isLinked ? null : inv.id);
+                        await ref.read(categoryRepositoryProvider).updateCategory(updated);
+                        ref.invalidate(categoriesProvider);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(AppSizes.md),
+                        decoration: BoxDecoration(
+                          color: isLinked ? AppColors.neonPurple.withOpacity(0.12) : AppColors.surface,
+                          borderRadius: BorderRadius.circular(AppSizes.radiusMd),
+                          border: Border.all(color: isLinked ? AppColors.neonPurple : AppColors.borderSubtle),
+                        ),
+                        child: Row(children: [
+                          Icon(Icons.trending_up_rounded, color: isLinked ? AppColors.neonPurple : AppColors.textMuted, size: 18),
+                          const SizedBox(width: AppSizes.sm),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(inv.name, style: TextStyle(color: isLinked ? AppColors.neonPurple : AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13)),
+                            Text('${inv.type} · ${inv.currentValue.toStringAsFixed(0)} €', style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                          ])),
+                          if (isLinked) const Icon(Icons.check_circle_rounded, color: AppColors.neonPurple, size: 18),
+                        ]),
+                      ),
+                    ),
+                  );
+                }),
+                const SizedBox(height: AppSizes.lg),
+                const Divider(color: AppColors.borderSubtle),
+                const SizedBox(height: AppSizes.lg),
+              ],
+
+              // Create new investment
+              Text('Crear nueva inversión', style: Theme.of(ctx).textTheme.labelMedium),
+              const SizedBox(height: AppSizes.sm),
+              TextField(
+                controller: nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre del activo (ej: Vanguard S&P500)',
+                  prefixIcon: Icon(Icons.add_chart_rounded),
+                ),
+              ),
+              const SizedBox(height: AppSizes.lg),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.trending_up_rounded, size: 18),
+                  label: const Text('Crear y vincular'),
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.neonPurple),
+                  onPressed: () async {
+                    final name = nameController.text.trim();
+                    if (name.isEmpty) return;
+                    final now = DateTime.now();
+                    final newId = 'inv_cat_${cat.id}';
+                    final newInv = Investment(
+                      id: newId,
+                      name: name,
+                      type: 'fund',
+                      createdAt: now,
+                      updatedAt: now,
+                    );
+                    await ref.read(investmentRepositoryProvider).insertInvestment(newInv);
+                    final updated = cat.copyWith(investmentLinkId: newId);
+                    await ref.read(categoryRepositoryProvider).updateCategory(updated);
+                    ref.invalidate(categoriesProvider);
+                    ref.invalidate(investmentsProvider);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (ctx.mounted) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+                        content: Text('Inversión "$name" creada y vinculada a "${cat.name}"'),
+                        backgroundColor: AppColors.neonPurple,
+                      ));
+                    }
+                  },
+                ),
+              ),
+
+              // Remove link (if currently linked)
+              if (cat.hasInvestmentLink) ...[
+                const SizedBox(height: AppSizes.md),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.link_off_rounded, size: 18),
+                    label: const Text('Quitar vínculo'),
+                    style: OutlinedButton.styleFrom(foregroundColor: AppColors.neonRed),
+                    onPressed: () async {
+                      final updated = cat.copyWith(investmentLinkId: null);
+                      await ref.read(categoryRepositoryProvider).updateCategory(updated);
+                      ref.invalidate(categoriesProvider);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                  ),
+                ),
+              ],
+              const SizedBox(height: AppSizes.lg),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 

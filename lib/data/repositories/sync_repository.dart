@@ -2,10 +2,18 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 class SyncRepository {
-  Future<Map<String, dynamic>> pullChanges(String baseUrl, String lastSyncTimestamp) async {
+  Future<Map<String, dynamic>> pullChanges(
+    String baseUrl,
+    String lastSyncTimestamp, {
+    String? authToken,
+  }) async {
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    if (authToken != null && authToken.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $authToken';
+    }
     final response = await http.post(
       Uri.parse('$baseUrl/pull'),
-      headers: {'Content-Type': 'application/json'},
+      headers: headers,
       body: jsonEncode({'last_sync_timestamp': lastSyncTimestamp}),
     );
 
@@ -16,10 +24,18 @@ class SyncRepository {
     }
   }
 
-  Future<void> pushChanges(String baseUrl, Map<String, List<Map<String, dynamic>>> changes) async {
+  Future<void> pushChanges(
+    String baseUrl,
+    Map<String, List<Map<String, dynamic>>> changes, {
+    String? authToken,
+  }) async {
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    if (authToken != null && authToken.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $authToken';
+    }
     final response = await http.post(
       Uri.parse('$baseUrl/push'),
-      headers: {'Content-Type': 'application/json'},
+      headers: headers,
       body: jsonEncode({'data': changes}),
     );
 

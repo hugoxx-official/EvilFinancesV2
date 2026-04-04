@@ -47,6 +47,14 @@ app.*.map.json
 # Environment variables
 .env
 
+# Android signing — never commit keystores or passwords
+android/key.properties
+android/app/*.jks
+android/app/*.keystore
+
+# Build output / distribution
+/dist/
+
 # Temporary analysis/debug files
 analyze_output.txt
 analyze_errors*.txt

@@ -1,29 +1,12 @@
 import '../../data/models/account.dart';
 import '../database/database_helper.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 
 class AccountRepository {
   final DatabaseHelper _dbHelper;
-  final List<Account> _webAccounts = [
-     Account(
-        id: 'acc_bank_main',
-        name: 'Cuenta Principal',
-        type: 'bank',
-        currency: 'EUR',
-        initialBalance: 0,
-        currentBalance: 0,
-        color: '#00FFA3',
-        icon: 'bank',
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      )
-  ];
 
   AccountRepository(this._dbHelper);
 
   Future<List<Account>> getAllAccounts() async {
-    if (kIsWeb) return _webAccounts;
-
     final db = await _dbHelper.database;
     final maps = await db.query(
       'accounts',
@@ -35,8 +18,6 @@ class AccountRepository {
   }
 
   Future<Account?> getAccountById(String id) async {
-    if (kIsWeb) return _webAccounts.where((a) => a.id == id).firstOrNull;
-
     final db = await _dbHelper.database;
     final maps = await db.query(
       'accounts',
@@ -50,22 +31,11 @@ class AccountRepository {
   }
 
   Future<void> insertAccount(Account account) async {
-    if (kIsWeb) {
-      _webAccounts.add(account);
-      return;
-    }
-
     final db = await _dbHelper.database;
     await db.insert('accounts', account.toMap());
   }
 
   Future<void> updateAccount(Account account) async {
-    if (kIsWeb) {
-      final idx = _webAccounts.indexWhere((a) => a.id == account.id);
-      if (idx != -1) _webAccounts[idx] = account;
-      return;
-    }
-
     final db = await _dbHelper.database;
     await db.update(
       'accounts',
@@ -75,12 +45,29 @@ class AccountRepository {
     );
   }
 
-  Future<void> softDeleteAccount(String id) async {
-    if (kIsWeb) {
-      _webAccounts.removeWhere((a) => a.id == id);
-      return;
-    }
+  /// Recalculate `current_balance` from actual transactions stored in the DB.
+  /// Uses `initial_balance` as the base and adds/subtracts every non-deleted transaction.
+  Future<void> recalculateBalance(String accountId) async {
+    final db = await _dbHelper.database;
+    final account = await getAccountById(accountId);
+    if (account == null) return;
 
+    final result = await db.rawQuery('''
+      SELECT
+        COALESCE(SUM(CASE WHEN type IN ('income','deposit','dividend','interest') THEN amount ELSE 0 END), 0) AS total_in,
+        COALESCE(SUM(CASE WHEN type IN ('expense','withdrawal','fee','investment_buy') THEN amount ELSE 0 END), 0) AS total_out
+      FROM transactions
+      WHERE account_id = ? AND is_deleted = 0
+    ''', [accountId]);
+
+    final totalIn  = (result.first['total_in']  as num?)?.toDouble() ?? 0.0;
+    final totalOut = (result.first['total_out'] as num?)?.toDouble() ?? 0.0;
+    final newBalance = account.initialBalance + totalIn - totalOut;
+
+    await updateAccount(account.copyWith(currentBalance: newBalance));
+  }
+
+  Future<void> softDeleteAccount(String id) async {
     final db = await _dbHelper.database;
     await db.update(
       'accounts',

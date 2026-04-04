@@ -141,7 +141,8 @@ class BudgetsScreen extends ConsumerWidget {
 
     categoriesAsync.whenData((categories) {
       if (b.categoryId != null) {
-        final cat = (categories as List<Category>).where((c) => c.id == b.categoryId).firstOrNull;
+        final _m = (categories as List<Category>).where((c) => c.id == b.categoryId).toList();
+        final cat = _m.isNotEmpty ? _m.first : null;
         if (cat != null) {
           icon = IconMapper.getIcon(cat.icon);
           color = ColorMapper.getColor(cat.color, fallback: AppColors.neonCyan);
@@ -164,7 +165,17 @@ class BudgetsScreen extends ConsumerWidget {
             Text('${b.spent.toStringAsFixed(0)} € / ${b.amount.toStringAsFixed(0)} €', style: Theme.of(context).textTheme.bodySmall),
           ])),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text('${(progress * 100).toInt()}%', style: GoogleFonts.jetBrainsMono(fontSize: 13, fontWeight: FontWeight.w600, color: barColor)),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              if (b.isRecurring)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Tooltip(
+                    message: 'Presupuesto mensual recurrente',
+                    child: Icon(Icons.repeat_rounded, size: 13, color: AppColors.neonCyan.withOpacity(0.8)),
+                  ),
+                ),
+              Text('${(progress * 100).toInt()}%', style: GoogleFonts.jetBrainsMono(fontSize: 13, fontWeight: FontWeight.w600, color: barColor)),
+            ]),
             Text('${b.remaining.toStringAsFixed(0)} € libre', style: Theme.of(context).textTheme.labelSmall),
           ]),
           const SizedBox(width: 8),
@@ -191,6 +202,7 @@ class BudgetsScreen extends ConsumerWidget {
     final amountController = TextEditingController();
     String? selectedCategoryId;
     String budgetName = '';
+    bool isRecurring = false;
 
     showModalBottomSheet(
       context: context,
@@ -205,7 +217,7 @@ class BudgetsScreen extends ConsumerWidget {
               Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: AppColors.textMuted, borderRadius: BorderRadius.circular(2)))),
               const SizedBox(height: AppSizes.xl),
               Text('Nuevo Presupuesto', style: Theme.of(context).textTheme.headlineSmall),
-              Text('${_monthNames[selectedMonth.month - 1]} ${selectedMonth.year}', style: Theme.of(context).textTheme.bodySmall),
+              Text(isRecurring ? 'Se repetirá cada mes' : '${_monthNames[selectedMonth.month - 1]} ${selectedMonth.year}', style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(height: AppSizes.xl),
 
               // Category selector
@@ -226,18 +238,28 @@ class BudgetsScreen extends ConsumerWidget {
                           selectedCategoryId = cat.id;
                           budgetName = cat.name;
                         }),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: isSelected ? catColor.withOpacity(0.15) : AppColors.surface,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: isSelected ? catColor : AppColors.borderSubtle),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 160),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: isSelected ? catColor.withOpacity(0.15) : AppColors.surface,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: isSelected ? catColor : AppColors.borderSubtle),
+                            ),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(IconMapper.getIcon(cat.icon), size: 16, color: isSelected ? catColor : AppColors.textMuted),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  cat.name,
+                                  overflow: TextOverflow.ellipsis,
+                                  maxLines: 1,
+                                  style: TextStyle(color: isSelected ? catColor : AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ]),
                           ),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Icon(IconMapper.getIcon(cat.icon), size: 16, color: isSelected ? catColor : AppColors.textMuted),
-                            const SizedBox(width: 6),
-                            Text(cat.name, style: TextStyle(color: isSelected ? catColor : AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600)),
-                          ]),
                         ),
                       );
                     }).toList(),
@@ -251,7 +273,32 @@ class BudgetsScreen extends ConsumerWidget {
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(labelText: 'Importe máximo (€)', prefixIcon: Icon(Icons.euro_rounded)),
               ),
-              const SizedBox(height: AppSizes.xxl),
+              const SizedBox(height: AppSizes.md),
+
+              // Recurring toggle
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: isRecurring ? AppColors.neonCyan.withOpacity(0.5) : AppColors.borderSubtle),
+                ),
+                child: Row(children: [
+                  Icon(Icons.repeat_rounded, size: 18, color: isRecurring ? AppColors.neonCyan : AppColors.textMuted),
+                  const SizedBox(width: 10),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Repetir mensualmente', style: TextStyle(fontSize: 13, color: isRecurring ? AppColors.neonCyan : AppColors.textPrimary, fontWeight: FontWeight.w500)),
+                    Text('Se aplica a todos los meses automáticamente', style: Theme.of(context).textTheme.labelSmall),
+                  ])),
+                  Switch(
+                    value: isRecurring,
+                    activeColor: AppColors.neonCyan,
+                    onChanged: (v) => setModalState(() => isRecurring = v),
+                  ),
+                ]),
+              ),
+
+              const SizedBox(height: AppSizes.xl),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
@@ -265,8 +312,10 @@ class BudgetsScreen extends ConsumerWidget {
                       categoryId: selectedCategoryId,
                       amount: amount,
                       period: 'monthly',
-                      month: selectedMonth.month,
+                      // Recurring templates have month=NULL so they apply to all months
+                      month: isRecurring ? null : selectedMonth.month,
                       year: selectedMonth.year,
+                      isRecurring: isRecurring,
                       createdAt: DateTime.now(),
                       updatedAt: DateTime.now(),
                     );

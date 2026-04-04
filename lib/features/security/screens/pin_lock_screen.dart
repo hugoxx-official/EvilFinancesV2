@@ -6,7 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_sizes.dart';
 import '../../../core/providers/security_providers.dart';
-import '../../../core/widgets/evil_logo.dart';
+import '../../../core/widgets/brand_logo.dart';
 
 class PinLockScreen extends ConsumerStatefulWidget {
   const PinLockScreen({super.key});
@@ -103,7 +103,7 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> with SingleTicker
         child: Column(
           children: [
             const SizedBox(height: 60),
-            const EvilLogo(size: 72, color: AppColors.neonCyan),
+            const BrandLogo(size: 72),
             const SizedBox(height: AppSizes.md),
             Text(
               'EvilFinance',

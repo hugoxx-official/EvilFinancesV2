@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/widgets/evil_logo.dart';
+import '../../core/widgets/brand_logo.dart';
 
 /// EvilFinance V2 — Premium Animated Splash Screen
 class SplashOverlay extends StatefulWidget {
@@ -155,7 +155,7 @@ class _SplashOverlayState extends State<SplashOverlay>
                               ),
                             ],
                           ),
-                          child: const EvilLogo(size: 80),
+                          child: const BrandLogo(size: 80),
                         ),
                       ),
                     ),

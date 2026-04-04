@@ -27,7 +27,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 1,
+      version: 6,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -71,6 +71,7 @@ class DatabaseHelper {
         is_system INTEGER DEFAULT 0,
         is_active INTEGER DEFAULT 1,
         keywords TEXT,
+        investment_link_id TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         FOREIGN KEY (parent_id) REFERENCES categories(id) ON DELETE SET NULL
@@ -132,6 +133,7 @@ class DatabaseHelper {
         spent REAL DEFAULT 0,
         alert_threshold REAL DEFAULT 0.8,
         is_active INTEGER DEFAULT 1,
+        is_recurring INTEGER DEFAULT 0,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         FOREIGN KEY (category_id) REFERENCES categories(id)
@@ -172,6 +174,7 @@ class DatabaseHelper {
         date TEXT NOT NULL,
         notes TEXT,
         created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
         FOREIGN KEY (goal_id) REFERENCES savings_goals(id) ON DELETE CASCADE
       )
     ''');
@@ -314,6 +317,30 @@ class DatabaseHelper {
     ''');
 
     // ═══════════════════════════════════════════
+    // DEVICE TOKENS & BROADCAST
+    // ═══════════════════════════════════════════
+    await db.execute('''
+      CREATE TABLE device_tokens (
+        id TEXT PRIMARY KEY,
+        token TEXT NOT NULL UNIQUE,
+        platform TEXT NOT NULL DEFAULT 'unknown',
+        registered_at TEXT NOT NULL,
+        last_seen TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE admin_broadcasts (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        payload TEXT,
+        sent_at TEXT NOT NULL,
+        delivered INTEGER DEFAULT 0
+      )
+    ''');
+
+    // ═══════════════════════════════════════════
     // INDEXES
     // ═══════════════════════════════════════════
     await db.execute('CREATE INDEX idx_transactions_date ON transactions(date)');
@@ -333,7 +360,115 @@ class DatabaseHelper {
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    // Future migrations go here
+    // v1 → v2: add missing columns that may be absent in old installs
+    if (oldVersion < 2) {
+      // Add updated_at to savings_contributions (was missing, breaks sync)
+      try {
+        await db.execute(
+            "ALTER TABLE savings_contributions ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''");
+        // Backfill from created_at
+        await db.execute(
+            "UPDATE savings_contributions SET updated_at = created_at WHERE updated_at = ''");
+      } catch (_) {} // already exists in fresh installs
+
+      // Ensure category_id in transactions (safety net for very old schemas)
+      try {
+        await db.execute('ALTER TABLE transactions ADD COLUMN category_id TEXT');
+      } catch (_) {}
+
+      // Ensure subcategory_id in transactions
+      try {
+        await db.execute('ALTER TABLE transactions ADD COLUMN subcategory_id TEXT');
+      } catch (_) {}
+    }
+
+    // v2 → v3: add device_tokens table for push notification broadcasts
+    if (oldVersion < 3) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS device_tokens (
+          id TEXT PRIMARY KEY,
+          token TEXT NOT NULL UNIQUE,
+          platform TEXT NOT NULL DEFAULT 'unknown',
+          registered_at TEXT NOT NULL,
+          last_seen TEXT NOT NULL
+        )
+      ''');
+
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS admin_broadcasts (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          body TEXT NOT NULL,
+          payload TEXT,
+          sent_at TEXT NOT NULL,
+          delivered INTEGER DEFAULT 0
+        )
+      ''');
+    }
+
+    // v3 → v4: ensure all potentially missing columns exist in old DBs
+    if (oldVersion < 4) {
+      // accounts — name may be missing in very old schemas
+      try { await db.execute("ALTER TABLE accounts ADD COLUMN name TEXT NOT NULL DEFAULT ''"); } catch (_) {}
+      try { await db.execute("ALTER TABLE accounts ADD COLUMN currency TEXT DEFAULT 'EUR'"); } catch (_) {}
+      try { await db.execute("ALTER TABLE accounts ADD COLUMN initial_balance REAL DEFAULT 0"); } catch (_) {}
+      try { await db.execute("ALTER TABLE accounts ADD COLUMN current_balance REAL DEFAULT 0"); } catch (_) {}
+      try { await db.execute("ALTER TABLE accounts ADD COLUMN color TEXT"); } catch (_) {}
+      try { await db.execute("ALTER TABLE accounts ADD COLUMN icon TEXT"); } catch (_) {}
+      try { await db.execute("ALTER TABLE accounts ADD COLUMN is_active INTEGER DEFAULT 1"); } catch (_) {}
+      try { await db.execute("ALTER TABLE accounts ADD COLUMN is_visible INTEGER DEFAULT 1"); } catch (_) {}
+      try { await db.execute("ALTER TABLE accounts ADD COLUMN sort_order INTEGER DEFAULT 0"); } catch (_) {}
+      try { await db.execute("ALTER TABLE accounts ADD COLUMN notes TEXT"); } catch (_) {}
+      try { await db.execute("ALTER TABLE accounts ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''"); } catch (_) {}
+
+      // transactions — additional columns
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN subcategory_id TEXT"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN tags TEXT"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN is_recurring INTEGER DEFAULT 0"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN recurring_id TEXT"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN is_favorite INTEGER DEFAULT 0"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN is_archived INTEGER DEFAULT 0"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN is_deleted INTEGER DEFAULT 0"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN deleted_at TEXT"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN import_id TEXT"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN import_source TEXT"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN attachments TEXT"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN split_parts TEXT"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN merchant TEXT"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN location TEXT"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN to_account_id TEXT"); } catch (_) {}
+      try { await db.execute("ALTER TABLE transactions ADD COLUMN time TEXT"); } catch (_) {}
+
+      // notifications table — may not exist in v1/v2
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS notifications (
+          id TEXT PRIMARY KEY,
+          type TEXT NOT NULL,
+          title TEXT NOT NULL,
+          message TEXT,
+          data TEXT,
+          is_read INTEGER DEFAULT 0,
+          created_at TEXT NOT NULL
+        )
+      ''');
+
+      // investment_operations — updated_at for sync
+      try { await db.execute("ALTER TABLE investment_operations ADD COLUMN updated_at TEXT"); } catch (_) {}
+
+      // recurring_transactions — any missing cols
+      try { await db.execute("ALTER TABLE recurring_transactions ADD COLUMN auto_create INTEGER DEFAULT 0"); } catch (_) {}
+      try { await db.execute("ALTER TABLE recurring_transactions ADD COLUMN reminder_days INTEGER DEFAULT 3"); } catch (_) {}
+    }
+
+    // v4 → v5: investment link on categories
+    if (oldVersion < 5) {
+      try { await db.execute("ALTER TABLE categories ADD COLUMN investment_link_id TEXT"); } catch (_) {}
+    }
+
+    // v5 → v6: recurring budgets support
+    if (oldVersion < 6) {
+      try { await db.execute("ALTER TABLE budgets ADD COLUMN is_recurring INTEGER DEFAULT 0"); } catch (_) {}
+    }
   }
 
   Future<void> _seedData(Database db) async {

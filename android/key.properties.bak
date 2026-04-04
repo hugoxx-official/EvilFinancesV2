@@ -1,0 +1,4 @@
+storePassword=evilfinance123
+keyPassword=evilfinance123
+keyAlias=evilfinance
+storeFile=evilfinance.jks
